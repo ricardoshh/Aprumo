@@ -70,6 +70,8 @@ class Semana {
     for (final l in f.lancamentos) {
       if (l.tipo == TipoLancamento.saida &&
           l.objetivoId == null &&
+          // Compra que já vinha de antes não é gasto desta semana.
+          l.primeira == 1 &&
           _dentro(l.dia)) {
         v += l.valor;
       }

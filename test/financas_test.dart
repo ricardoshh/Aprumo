@@ -529,23 +529,45 @@ void main() {
         isFalse);
   });
 
-  test('compra em andamento: a parcela atual cai na fatura de hoje', () {
-    final k = base().cartoes.first; // fecha 3, vence 10
-    // 15/01 cai na fatura de fevereiro; na 4ª parcela, a 1ª foi em novembro.
-    final d = k.compraDe(DateTime(2027, 1, 15), 4);
-    expect(d, DateTime(2026, 10, 15));
-    expect(k.faturaDe(d), jan + 1 - 3);
-    expect(k.compraDe(DateTime(2027, 1, 15), 1), DateTime(2027, 1, 15));
-    // Fecha 30: em fevereiro o dia 29 não existe e passaria do fechamento.
-    final q = Cartao(
-        id: 'q', nome: 'Q', limite: 0, fecha: 30, vence: 5, contaId: 'c',
-        desde: jan);
-    for (var dia = 1; dia <= 31; dia++) {
-      for (var n = 1; n <= 14; n++) {
-        final hoje = DateTime(2027, 3, dia);
-        expect(q.faturaDe(q.compraDe(hoje, n)), q.faturaDe(hoje) - (n - 1),
-            reason: 'dia $dia, parcela $n');
-      }
+  test('compra em andamento: nada antes da parcela atual', () {
+    // Hoje 15/01 (fecha 3): a fatura aberta é a de fevereiro. 3ª de 12.
+    final l = compra('2027-01-15', 32400, parcelas: 12)..primeira = 3;
+    final f = base()..lancamentos.add(l);
+    final k = f.cartoes.first;
+    final x = Caixa(f, hoje);
+    for (var m = jan - 6; m <= jan; m++) {
+      expect(x.itensFatura(k, m), isEmpty, reason: nomeDoMes(m));
     }
+    final i = x.itensFatura(k, jan + 1).single;
+    expect([i.valor, i.detalhe], [2700, 'parcela 3 de 12']);
+    expect(x.itensFatura(k, jan + 10).single.detalhe, 'parcela 12 de 12');
+    expect(x.itensFatura(k, jan + 11), isEmpty);
+    expect([l.restante, x.limiteUsado(k)], [27000, 27000]);
+    final d = x.dividas().single;
+    expect([d.faltam, d.total, d.fim], [10, 27000, jan + 10]);
+    expect(x.antecipaveis(l), (9, 24300));
+    final v = Lancamento.fromJson(
+        jsonDecode(jsonEncode(l.toJson())) as Map<String, dynamic>);
+    expect(v.primeira, 3);
+  });
+
+  test('compra lançada com data antiga pode perder as parcelas passadas', () {
+    final l = compra('2026-11-15', 32400, parcelas: 12);
+    final f = base()..lancamentos.add(l);
+    final k = f.cartoes.first..desde = jan - 1;
+    final x = Caixa(f, hoje);
+    expect(x.itensFatura(k, jan).single.detalhe, 'parcela 2 de 12');
+    expect(x.parcelasPassadas(l), 2);
+    x.esquecerPassadas(l);
+    expect(x.itensFatura(k, jan), isEmpty);
+    expect(x.itensFatura(k, jan - 1), isEmpty);
+    expect(x.itensFatura(k, jan + 1).single.detalhe, 'parcela 3 de 12');
+    expect(x.parcelasPassadas(l), 0);
+
+    // Fatura já paga no meio: não mexe no que foi pago.
+    final p = compra('2026-11-15', 1200, parcelas: 12);
+    f.lancamentos.add(p);
+    f.faturas['k|$jan'] = [const Pagamento('2027-01-10', 100, 'c')];
+    expect(x.parcelasPassadas(p), 0);
   });
 }

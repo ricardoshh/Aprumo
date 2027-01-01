@@ -116,17 +116,9 @@ class Cartao {
     return vence > fecha ? fechamento : fechamento + 1;
   }
 
-  /// Dia da compra para que a fatura de [dia] já receba a parcela [atual].
-  DateTime compraDe(DateTime dia, int atual) {
-    if (atual <= 1) return dia;
-    final fatura = faturaDe(dia) - (atual - 1);
-    final d = diaNoMes(mesDe(dia) - (atual - 1), dia.day);
-    // Mês mais curto pode passar do fechamento: fica na véspera dele.
-    return faturaDe(d) == fatura
-        ? d
-        : DateTime(fechaEm(fatura).year, fechaEm(fatura).month,
-            fechaEm(fatura).day - 1);
-  }
+  /// Fatura da 1ª parcela, mesmo que ela não conte no app.
+  int faturaInicial(Lancamento l) =>
+      faturaDe(DateTime.parse(l.dia)) - (l.primeira - 1);
 
   DateTime venceEm(int fatura) => diaNoMes(fatura, vence);
   DateTime fechaEm(int fatura) =>
@@ -170,6 +162,10 @@ class Lancamento {
   String? destinoId;
   int parcelas;
 
+  /// Compra que já estava em andamento: a parcela que cai na fatura de [dia].
+  /// As anteriores não entram no app.
+  int primeira;
+
   /// Já saiu ou entrou na conta. No cartão quem paga é a fatura.
   bool pago;
   String nota;
@@ -191,6 +187,7 @@ class Lancamento {
       this.cartaoId,
       this.destinoId,
       this.parcelas = 1,
+      this.primeira = 1,
       this.pago = true,
       this.nota = '',
       this.antecipa,
@@ -200,6 +197,15 @@ class Lancamento {
   /// Parcela k (a partir de 0). Os centavos que sobram vão na primeira.
   int parcela(int k) =>
       valor ~/ parcelas + (k == 0 ? valor % parcelas : 0);
+
+  /// O que conta no app: da [primeira] parcela até a última.
+  int get restante {
+    var v = 0;
+    for (var k = primeira - 1; k < parcelas; k++) {
+      v += parcela(k);
+    }
+    return v;
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -212,6 +218,7 @@ class Lancamento {
         'cartao': cartaoId,
         'dest': destinoId,
         'parc': parcelas,
+        if (primeira > 1) 'prim': primeira,
         'pago': pago,
         if (nota.isNotEmpty) 'nota': nota,
         if (antecipa != null) 'ant': antecipa,
@@ -229,6 +236,7 @@ class Lancamento {
         cartaoId: j['cartao'] as String?,
         destinoId: j['dest'] as String?,
         parcelas: (j['parc'] as num).toInt(),
+        primeira: (j['prim'] as num?)?.toInt() ?? 1,
         pago: j['pago'] as bool,
         nota: j['nota'] as String? ?? '',
         antecipa: (j['ant'] as num?)?.toInt(),
@@ -588,7 +596,7 @@ class Caixa {
     final out = <ItemFatura>[];
     for (final l in f.lancamentos) {
       if (l.cartaoId != c.id) continue;
-      final k = fatura - c.faturaDe(DateTime.parse(l.dia));
+      final k = fatura - c.faturaInicial(l);
       for (final (v, detalhe) in _partes(l, k, fatura)) {
         out.add(ItemFatura(
             l.dia,
@@ -616,7 +624,7 @@ class Caixa {
   /// O que uma compra põe na fatura em que cairia a parcela [k].
   List<(int, String)> _partes(Lancamento l, int k, int fatura) {
     final ant = l.antecipa;
-    if (k < 0 || (ant != null && fatura > ant)) return const [];
+    if (k < l.primeira - 1 || (ant != null && fatura > ant)) return const [];
     final out = [
       if (k < l.parcelas)
         (l.parcela(k), l.parcelas > 1 ? 'parcela ${k + 1} de ${l.parcelas}' : ''),
@@ -639,9 +647,9 @@ class Caixa {
   (int, int) antecipaveis(Lancamento l) {
     final c = cartao(l.cartaoId);
     if (c == null || l.antecipa != null) return (0, 0);
-    final k = faturaAberta(c) - c.faturaDe(DateTime.parse(l.dia));
+    final k = faturaAberta(c) - c.faturaInicial(l);
     var soma = 0, n = 0;
-    for (var i = math.max(0, k + 1); i < l.parcelas; i++) {
+    for (var i = math.max(l.primeira - 1, k + 1); i < l.parcelas; i++) {
       soma += l.parcela(i);
       n++;
     }
@@ -683,7 +691,7 @@ class Caixa {
     for (final l in f.lancamentos) {
       if (l.cartaoId != c.id) continue;
       ultima = math.max(
-          ultima, c.faturaDe(DateTime.parse(l.dia)) + l.parcelas - 1);
+          ultima, c.faturaInicial(l) + l.parcelas - 1);
     }
     var total = 0;
     var sobra = 0;
@@ -902,7 +910,7 @@ class Caixa {
             l.tipo != TipoLancamento.saida) {
           continue;
         }
-        final ini = c.faturaDe(DateTime.parse(l.dia));
+        final ini = c.faturaInicial(l);
         var n = 0, total = 0, fim = 0;
         for (var k = 0; k < l.parcelas; k++) {
           final m = ini + k;
@@ -922,6 +930,28 @@ class Caixa {
       }
     }
     return out..sort((a, b) => b.total.compareTo(a.total));
+  }
+
+  /// Compra parcelada lançada com data antiga: quantas parcelas já ficaram em
+  /// faturas passadas e podem sair do app. Zero se alguma dessas faturas já
+  /// tem pagamento, porque tirar mudaria o que foi pago.
+  int parcelasPassadas(Lancamento l) {
+    final c = cartao(l.cartaoId);
+    if (c == null || l.parcelas < 2 || l.antecipa != null) return 0;
+    final ini = c.faturaDe(DateTime.parse(l.dia));
+    final aberta = faturaAberta(c);
+    final n = aberta - ini;
+    if (n <= 0 || l.primeira + n > l.parcelas) return 0;
+    for (var m = ini; m < aberta; m++) {
+      if (pagamentosFatura(c, m).isNotEmpty) return 0;
+    }
+    return n;
+  }
+
+  /// Passa a contar só da parcela de agora em diante.
+  void esquecerPassadas(Lancamento l) {
+    l.primeira += parcelasPassadas(l);
+    l.dia = _hoje;
   }
 
   int guardado(Objetivo o) {

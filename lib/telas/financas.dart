@@ -551,7 +551,7 @@ class _ExtratoState extends State<_Extrato> {
               l.dia,
               '${l.descricao} ${l.categoria} ${l.nota} '
                   '${x.cartao(l.cartaoId)?.nome ?? ''} cartão',
-              l.tipo == TipoLancamento.entrada ? l.valor : -l.valor,
+              l.tipo == TipoLancamento.entrada ? l.valor : -l.restante,
               l.tipo == TipoLancamento.entrada,
               false,
               () => _compra(l, x)),
@@ -585,12 +585,15 @@ class _ExtratoState extends State<_Extrato> {
         title: Text(l.descricao),
         subtitle: Text([
           x.cartao(l.cartaoId)?.nome ?? 'Cartão',
-          if (l.parcelas > 1) 'em ${l.parcelas} vezes',
+          if (l.primeira > 1)
+            'parcelas ${l.primeira} a ${l.parcelas}'
+          else if (l.parcelas > 1)
+            'em ${l.parcelas} vezes',
         ].join(', ')),
         trailing: Text(
             l.tipo == TipoLancamento.entrada
                 ? '+ ${_r(l.valor)}'
-                : _r(-l.valor),
+                : _r(-l.restante),
             style:
                 const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         onTap: () => novoLancamento(context, widget.armazem, lancamento: l),

@@ -497,7 +497,7 @@ class _FormLancamentoState extends State<FormLancamento> {
   bool _porParcela = false;
 
   /// Parcela que cai na fatura desta data, para compra já em andamento.
-  int _atual = 1;
+  late int _atual = _base?.primeira ?? 1;
   late bool _pago = _base?.pago ?? true;
   String? _erroValor, _erroDestino;
 
@@ -516,6 +516,14 @@ class _FormLancamentoState extends State<FormLancamento> {
   int? get _total {
     final v = lerReais(_valor.text);
     return v != null && _parcelado && _porParcela ? v * _parcelas : v;
+  }
+
+  /// Soma da parcela atual até a última.
+  int get _falta {
+    final t = _total ?? 0;
+    var v = (t ~/ _parcelas) * (_parcelas - _atual + 1);
+    if (_atual == 1) v += t % _parcelas;
+    return v;
   }
 
   /// Entrada no cartão é estorno: nunca se parcela por aqui.
@@ -560,14 +568,13 @@ class _FormLancamentoState extends State<FormLancamento> {
             Text('A primeira fica em ${reais(total ~/ _parcelas + resto)}, '
                 'para fechar a conta.'),
         ],
-        if (l == null) ...[
-          const SizedBox(height: 4),
-          ListTile(
+        const SizedBox(height: 4),
+        ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('Está na parcela $_atual de $_parcelas'),
             subtitle: Text(_atual == 1
                 ? 'Compra antiga? Diga em qual parcela está agora.'
-                : 'As anteriores ficam nas faturas passadas.'),
+                : 'Conta só daqui para frente: falta ${reais(_falta)}.'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -585,7 +592,6 @@ class _FormLancamentoState extends State<FormLancamento> {
               ],
             ),
           ),
-        ],
       ],
     ];
   }
@@ -597,6 +603,7 @@ class _FormLancamentoState extends State<FormLancamento> {
           _dia != l!.dia ||
           _cartao != l!.cartaoId ||
           _tipo != l!.tipo ||
+          (_parcelado && _atual != l!.primeira) ||
           _parcelas != l!.parcelas);
 
   Future<void> _antecipar(Cartao c) async {
@@ -667,10 +674,6 @@ class _FormLancamentoState extends State<FormLancamento> {
     });
     if (_erroValor != null || _erroDestino != null) return;
     final mudou = _mudou;
-    final cartao = Caixa(f, DateTime.now()).cartao(_cartao);
-    final dia = l == null && _parcelado && cartao != null
-        ? chaveDia(cartao.compraDe(DateTime.parse(_dia), _atual))
-        : _dia;
     final n = l ??
         Lancamento(
             id: novoId(), tipo: _tipo, descricao: '', valor: v!, dia: _dia);
@@ -680,12 +683,13 @@ class _FormLancamentoState extends State<FormLancamento> {
       ..descricao = _desc.text.trim().isNotEmpty
           ? _desc.text.trim()
           : (transf ? 'Transferência' : _cat)
-      ..dia = dia
+      ..dia = _dia
       ..categoria = transf ? 'Outros' : _cat
       ..contaId = _conta
       ..cartaoId = transf ? null : _cartao
       ..destinoId = transf ? _destino : null
       ..parcelas = _parcelado ? _parcelas : 1
+      ..primeira = _parcelado ? _atual : 1
       ..nota = _nota.text.trim()
       // Data futura nunca conta como feita.
       ..pago = _pago && _dia.compareTo(chaveDia(DateTime.now())) <= 0;
@@ -785,6 +789,31 @@ class _FormLancamentoState extends State<FormLancamento> {
           if (d != null) setState(() => _dia = chaveDia(d));
         },
       ),
+      if (l != null &&
+          !_mudou &&
+          Caixa(f, DateTime.now()).parcelasPassadas(l!) > 0)
+        OutlinedButton(
+          onPressed: () async {
+            final x = Caixa(f, DateTime.now());
+            final n = x.parcelasPassadas(l!);
+            if (!await confirmar(
+                context,
+                'Tirar as parcelas passadas?',
+                '${n == 1 ? 'A parcela anterior sai' : 'As $n parcelas anteriores saem'} '
+                    'do app. Ficam só as da fatura atual em diante.',
+                'Tirar')) {
+              return;
+            }
+            x.esquecerPassadas(l!);
+            await widget.armazem.salvar();
+            if (!mounted) return;
+            setState(() {
+              _dia = l!.dia;
+              _atual = l!.primeira;
+            });
+          },
+          child: const Text('Contar só daqui para frente'),
+        ),
       if (c != null && l?.cartaoId != null && l!.parcelas > 1)
         ..._antecipacao(c),
       if (_cartao == null)

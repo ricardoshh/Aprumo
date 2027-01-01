@@ -649,5 +649,8 @@ void main() {
     final item =
         x.itensFatura(f.cartoes.first, x.faturaAberta(f.cartoes.first)).single;
     expect([item.valor, item.detalhe], [2700, 'parcela 2 de 12']);
+    expect(
+        x.itensFatura(f.cartoes.first, x.faturaAberta(f.cartoes.first) - 1),
+        isEmpty);
   });
 }
