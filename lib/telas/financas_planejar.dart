@@ -6,6 +6,7 @@ import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
 import 'financas.dart';
 import 'financas_formularios.dart';
+import 'negativo.dart';
 import 'tarefas.dart' show SeletorMes;
 
 String _valor(DadosFinanceiros f, int v) =>
@@ -126,7 +127,7 @@ Future<void> _novoLimite(BuildContext context, Armazem armazem) async {
   final f = armazem.dados.financas;
   final livres = {
     for (final c in [...iconesCategoria.keys, ...f.categorias])
-      if (!const {'Cartão', 'Objetivos', 'Salário', 'Renda extra'}.contains(c) &&
+      if (!const {'Cartão', 'Objetivos', 'Cobertura', 'Salário', 'Renda extra'}.contains(c) &&
           !f.limites.containsKey(c))
         c,
   };
@@ -511,7 +512,7 @@ class _TelaAnoState extends State<TelaAno> {
               final f = widget.armazem.dados.financas;
               final x = Caixa(f, DateTime.now());
               final todos = x
-                  .resumos(_ano * 12, _ano * 12 + 11)
+                  .visao(_ano * 12, _ano * 12 + 11)
                   .where((r) =>
                       r.mes >= x.mesAtual || r.entradas > 0 || r.saidas > 0)
                   .toList();
@@ -551,6 +552,8 @@ class _TelaAnoState extends State<TelaAno> {
                     ],
                   ),
                   const SizedBox(height: 8),
+                  if (x.temNegativo(_ano * 12 + 11))
+                    EscolhaNegativo(armazem: widget.armazem),
                   if (todos.isEmpty)
                     Text('Nada registrado em $_ano.',
                         textAlign: TextAlign.center, style: t.bodyLarge)

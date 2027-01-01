@@ -697,4 +697,31 @@ void main() {
     final x = Caixa(f, DateTime.now());
     expect(x.itensFatura(k, m).single.valor, 2000);
   });
+
+  testWidgets('negativo do mês passado: duas visões e registrar', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco', saldoInicial: -20000));
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    expect(find.text('O que faltou acumula para o mês seguinte.'),
+        findsOneWidget);
+    await t.tap(find.text('Se pagar'));
+    await t.pumpAndSettle();
+    expect(f.sePagar, isTrue);
+    expect(find.text('Você paga o que faltou'), findsOneWidget);
+    final b = find.text('Já paguei o negativo do mês passado');
+    await t.ensureVisible(b);
+    await t.pumpAndSettle();
+    await t.tap(b);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(Caixa(f, DateTime.now()).saldoAtual, 0);
+    expect(find.text('Se pagar'), findsNothing);
+  });
 }

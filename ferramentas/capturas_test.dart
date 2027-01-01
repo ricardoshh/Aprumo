@@ -318,6 +318,22 @@ void main() {
     await t.pumpAndSettle();
     await foto(t, '09_financas_mes_seguinte');
   });
+  testWidgets('mês negativo', (t) async {
+    final f = a.dados.financas;
+    f.contas.first.saldoInicial = -30000;
+    f.fixas.firstWhere((x) => x.entrada).valor = 150000;
+    await abrir(t, altura: 1150);
+    await aba(t, 'Finanças');
+    await t.tap(find.byTooltip('Próximo mês'));
+    await t.pumpAndSettle();
+    await foto(t, '34_negativo_acumula');
+    await t.tap(find.text('Se pagar'));
+    await t.pumpAndSettle();
+    await foto(t, '34b_negativo_paga');
+    await t.tap(find.byTooltip('Mês anterior'));
+    await t.pumpAndSettle();
+    await foto(t, '34c_negativo_mes_atual');
+  });
   testWidgets('telas de finanças', (t) async {
     await abrir(t, altura: 1200);
     final c = a.dados.financas.cartoes.first;

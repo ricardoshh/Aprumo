@@ -409,6 +409,9 @@ class DadosFinanceiros {
 
   /// Itens de fatura já conferidos com a do banco.
   Set<String> conferidos;
+
+  /// Visão dos meses: cobrir o negativo na virada, ou deixar acumular.
+  bool sePagar;
   bool ocultar;
   DadosFinanceiros(
       {List<Conta>? contas,
@@ -420,6 +423,7 @@ class DadosFinanceiros {
       List<Objetivo>? objetivos,
       List<String>? categorias,
       Set<String>? conferidos,
+      this.sePagar = false,
       this.ocultar = false})
       : contas = contas ?? [],
         cartoes = cartoes ?? [],
@@ -468,6 +472,7 @@ class DadosFinanceiros {
         'objetivos': objetivos.map((e) => e.toJson()).toList(),
         'categorias': categorias,
         'confere': conferidos.toList(),
+        'sePagar': sePagar,
         'ocultar': ocultar,
       };
 
@@ -494,6 +499,7 @@ class DadosFinanceiros {
       objetivos: l('objetivos', Objetivo.fromJson),
       categorias: List<String>.from(j['categorias'] as List? ?? const []),
       conferidos: Set<String>.from(j['confere'] as List? ?? const []),
+      sePagar: j['sePagar'] as bool? ?? false,
       ocultar: j['ocultar'] as bool? ?? false,
     );
   }
@@ -559,8 +565,13 @@ class ResumoMes {
   final int fim;
   final List<Movimento> movimentos;
   final List<Movimento> atrasados;
+
+  /// Na visão "se pagar": o que faltava de meses passados, coberto com
+  /// dinheiro de fora. O mês começa do zero.
+  final int coberto;
   const ResumoMes(this.mes, this.anterior, this.entradas, this.saidas,
-      this.atrasado, this.fim, this.movimentos, this.atrasados);
+      this.atrasado, this.fim, this.movimentos, this.atrasados,
+      {this.coberto = 0});
 }
 
 class Divida {
@@ -820,6 +831,52 @@ class Caixa {
   List<ResumoMes> resumos(int de, int ate) {
     final l = movimentosAte(math.max(ate, mesAtual));
     return [for (var m = de; m <= ate; m++) _resumo(m, l)];
+  }
+
+  /// Como fica cada mês se a pessoa cobrir o negativo na virada, em vez de
+  /// deixar acumular. Meses passados são fatos: não mudam.
+  List<ResumoMes> resumosSePagar(int de, int ate) {
+    final out = <ResumoMes>[];
+    int? fimAntes;
+    for (final r in resumos(math.min(de, mesAtual), ate)) {
+      if (r.mes < mesAtual) {
+        out.add(r);
+        continue;
+      }
+      final anterior = fimAntes ?? r.anterior;
+      final coberto = math.max(0, -(anterior + r.atrasado));
+      final fim = anterior + r.atrasado + coberto + r.entradas - r.saidas;
+      out.add(ResumoMes(r.mes, anterior, r.entradas, r.saidas, r.atrasado, fim,
+          r.movimentos, r.atrasados,
+          coberto: coberto));
+      fimAntes = fim;
+    }
+    return out.where((r) => r.mes >= de).toList();
+  }
+
+  /// Os meses na visão escolhida em [DadosFinanceiros.sePagar].
+  List<ResumoMes> visao(int de, int ate) =>
+      f.sePagar ? resumosSePagar(de, ate) : resumos(de, ate);
+
+  /// Há negativo passando de um mês para outro até [ate]: as duas visões
+  /// dão resultados diferentes.
+  bool temNegativo(int ate) =>
+      ate >= mesAtual &&
+      resumosSePagar(mesAtual, ate).any((r) => r.coberto > 0);
+
+  /// Registra que o negativo de antes de [mes] foi coberto. Entra no último
+  /// dia do mês anterior, para [mes] começar do zero.
+  Lancamento cobrirNegativo(int mes, int valor, String contaId, String id) {
+    final l = Lancamento(
+        id: id,
+        tipo: TipoLancamento.entrada,
+        descricao: 'Cobertura do negativo',
+        valor: valor,
+        dia: chaveDia(diaNoMes(mes - 1, 31)),
+        categoria: 'Cobertura',
+        contaId: contaId);
+    f.lancamentos.add(l);
+    return l;
   }
 
   ResumoMes _resumo(int mes, List<Movimento>? prontos) {

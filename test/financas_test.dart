@@ -590,4 +590,64 @@ void main() {
       }
     }
   });
+
+  group('mês que fecha negativo', () {
+    // Banco com 100, entra 1000 e sai 1300 todo mês, a partir de janeiro.
+    DadosFinanceiros apertado() => DadosFinanceiros(contas: [
+          Conta(id: 'c', nome: 'Banco', saldoInicial: 10000),
+        ], fixas: [
+          Fixa(
+              id: 's', entrada: true, descricao: 'Salário', valor: 100000,
+              diaDoMes: 20, contaId: 'c', inicio: jan),
+          Fixa(
+              id: 'a', entrada: false, descricao: 'Contas', valor: 130000,
+              diaDoMes: 25, contaId: 'c', inicio: jan),
+        ]);
+
+    test('se não pagar acumula; se pagar, o mês seguinte começa do zero', () {
+      final x = Caixa(apertado(), hoje);
+      expect([for (final r in x.resumos(jan, jan + 2)) r.fim],
+          [-20000, -50000, -80000]);
+      final q = x.resumosSePagar(jan, jan + 2);
+      expect([for (final r in q) r.fim], [-20000, -30000, -30000]);
+      expect([for (final r in q) r.coberto], [0, 20000, 30000]);
+      expect(q[1].anterior, -20000);
+      expect(x.temNegativo(jan), isFalse);
+      expect(x.temNegativo(jan + 1), isTrue);
+      // Pedir só um mês dá o mesmo que pedir a fila toda.
+      expect(x.resumosSePagar(jan + 2, jan + 2).single.fim, -30000);
+    });
+
+    test('sem negativo as duas visões são iguais', () {
+      final x = Caixa(base(), hoje);
+      expect([for (final r in x.resumosSePagar(jan - 2, jan + 5)) r.fim],
+          [for (final r in x.resumos(jan - 2, jan + 5)) r.fim]);
+      expect(x.temNegativo(jan + 5), isFalse);
+    });
+
+    test('registrar o pagamento zera o começo do mês e guarda a parte', () {
+      final f = apertado();
+      // Agora é fevereiro, com janeiro todo pago: fechou em -200.
+      for (final x in f.fixas) {
+        x.pagos[jan] = Pagamento('2027-01-2${x.entrada ? 0 : 5}', x.valor, 'c');
+      }
+      final fev = Caixa(f, DateTime(2027, 2, 10));
+      expect(fev.resumo(jan + 1).anterior, -20000);
+      fev.cobrirNegativo(jan + 1, 15000, 'c', 'p1');
+      expect(fev.resumo(jan + 1).anterior, -5000);
+      fev.cobrirNegativo(jan + 1, 5000, 'c', 'p2');
+      expect([fev.resumo(jan).fim, fev.resumo(jan + 1).anterior], [0, 0]);
+      expect(fev.saldoAtual, 0);
+      expect(f.lancamentos.first.dia, '2027-01-31');
+      // Meses passados não mudam com a visão.
+      expect(fev.resumosSePagar(jan, jan).single.fim, 0);
+    });
+
+    test('a visão escolhida sobrevive ao arquivo', () {
+      final f = DadosFinanceiros(sePagar: true);
+      final v = DadosFinanceiros.fromJson(
+          jsonDecode(jsonEncode(f.toJson())) as Map<String, dynamic>);
+      expect(v.sePagar, isTrue);
+    });
+  });
 }

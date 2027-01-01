@@ -6,6 +6,7 @@ import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
 import 'financas_formularios.dart';
 import 'financas_planejar.dart';
+import 'negativo.dart';
 import 'gasto_rapido.dart';
 import 'tarefas.dart' show SeletorMes;
 
@@ -26,11 +27,12 @@ const iconesCategoria = <String, IconData>{
   'Renda extra': Icons.trending_up,
   'Cartão': Icons.credit_card,
   'Objetivos': Icons.savings_outlined,
+  'Cobertura': Icons.task_alt,
   'Outros': Icons.label_outline,
 };
 
 /// Usadas pelo próprio app: não se escolhem num lançamento.
-const categoriasDoApp = {'Cartão', 'Objetivos'};
+const categoriasDoApp = {'Cartão', 'Objetivos', 'Cobertura'};
 
 IconData iconeCategoria(String c) =>
     iconesCategoria[c] ?? Icons.label_outline;
@@ -126,14 +128,16 @@ class _TelaFinancasState extends State<TelaFinancas> {
 
   Widget _resumo(Caixa x, TextTheme t) {
     final cores = Theme.of(context).colorScheme;
-    final r = x.resumo(_mes);
+    final r = x.visao(_mes, _mes).single;
+    final negativo = x.temNegativo(_mes);
     final atual = _mes == x.mesAtual;
     final passado = _mes < x.mesAtual;
     final gastos = x.gastosPorCategoria(_mes);
     final antes = {for (final (c, v) in x.gastosPorCategoria(_mes - 1)) c: v};
     final total = gastos.fold(0, (a, g) => a + g.$2);
     final totalAntes = antes.values.fold(0, (a, v) => a + v);
-    final previsao = x.resumos(x.mesAtual, x.mesAtual + 5);
+    final previsao = x.visao(x.mesAtual, x.mesAtual + 5);
+    final seguinte = nomesMes[(_mes + 1) % 12].toLowerCase();
     final vencer = atual ? x.aVencer(7) : const <Movimento>[];
     final estouros = [
       for (final (c, v) in gastos)
@@ -142,6 +146,8 @@ class _TelaFinancasState extends State<TelaFinancas> {
     return ListView(
       padding: _margem,
       children: [
+        if (negativo)
+          EscolhaNegativo(armazem: widget.armazem),
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -175,6 +181,8 @@ class _TelaFinancasState extends State<TelaFinancas> {
                 _linha('Saídas', '- ${_r(r.saidas)}'),
                 if (r.atrasado != 0)
                   _linha('Atrasado de outros meses', _r(r.atrasado)),
+                if (r.coberto > 0)
+                  _linha('Você paga o que faltou', '+ ${_r(r.coberto)}'),
                 if (atual) ...[
                   const Divider(height: 24),
                   _linha('Você tem agora', _r(x.saldoAtual), forte: true),
@@ -183,6 +191,23 @@ class _TelaFinancasState extends State<TelaFinancas> {
             ),
           ),
         ),
+        if (!passado && r.fim < 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+                'Faltam ${_r(-r.fim)} para fechar o mês. Se você pagar, '
+                '$seguinte começa do zero. Se não, começa com ${_r(r.fim)}.',
+                style: t.bodyLarge),
+          ),
+        if (atual && x.resumo(_mes).anterior < 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: FilledButton.tonalIcon(
+              onPressed: () => cobrirNegativo(context, widget.armazem),
+              icon: const Icon(Icons.task_alt),
+              label: const Text('Já paguei o negativo do mês passado'),
+            ),
+          ),
         if (estouros.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
