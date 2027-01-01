@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aprumo/catalogo.dart';
+import 'package:aprumo/foco.dart';
 import 'package:aprumo/modelos.dart';
 import 'package:aprumo/motor.dart';
 import 'package:aprumo/poses.dart';
@@ -416,5 +417,214 @@ void main() {
     m.alternarTarefa(l.first, dia1);
     expect(m.d.pontosExtras, 40);
     expect(l.first.concluida, isFalse);
+  });
+
+  test('trocar exercício muda só as séries que faltam', () {
+    final m = criar();
+    final t = m.montar(TipoTreino.calistenia, dia1);
+    final series = [
+      for (final (i, p) in t.passos.indexed)
+        if (p.exercicioId == 'flexao') i,
+    ];
+    expect(series.length >= 2, isTrue);
+    final l = m.alternativas('flexao', t, dia1);
+    expect(l, isNotEmpty);
+    expect(l.every((e) => e.familia == Familia.empurrar && !e.carga), isTrue);
+    final n = m.trocar(t, series[1], l.first, dia1);
+    expect(n.passos.length, t.passos.length);
+    expect(n.passos[series[0]].exercicioId, 'flexao');
+    for (final i in series.skip(1)) {
+      expect(n.passos[i].exercicioId, l.first.id);
+      expect(n.passos[i].alvo > 0, isTrue);
+    }
+    expect(
+        n.passos
+            .skip(series[1])
+            .any((p) => p.detalhe.contains('Flexão completa')),
+        isFalse);
+    // Registrar com os dois exercícios não quebra.
+    m.registrar(
+        treino: n,
+        feitos: [for (final p in n.passos) p.alvo],
+        minutos: 30,
+        esforco: 7,
+        dores: const [],
+        agora: dia1);
+    expect(m.d.sessoes.single.itens.map((e) => e.exercicioId),
+        containsAll(['flexao', l.first.id]));
+  });
+
+  test('treino em andamento volta igual', () {
+    final m = criar();
+    final t = m.montar(TipoTreino.academia, dia1);
+    final a = Andamento(
+        dia: chaveDia(dia1),
+        treino: t,
+        feitos: [for (final p in t.passos) p.alvo],
+        cargas: [for (final p in t.passos) p.kg + 2.5],
+        passo: 3,
+        segundos: 400,
+        gps: true,
+        percurso: const Percurso(km: 1.2, parciais: [380], pontos: '1,2;3,4'));
+    final texto = jsonEncode(a.toJson());
+    final b = Andamento.fromJson(
+        Map<String, dynamic>.from(jsonDecode(texto) as Map));
+    expect(jsonEncode(b.toJson()), texto);
+    final soma = b.percurso
+        .mais(const Percurso(km: 0.8, parciais: [390], pontos: '5,6'));
+    expect([soma.km, soma.parciais, soma.pontos],
+        [2.0, [380, 390], '1,2;3,4;5,6']);
+  });
+
+  void pesa(Motor m, double kg) =>
+      m.d.pesos.add(Peso(chaveDia(dia1), kg));
+
+  test('meta de água pelo peso, altura e treino', () {
+    final domingo = maisDias(dia1, 6);
+    final m = criar(); // 1,80 m: o IMC 25 fica em 81 kg
+    pesa(m, 70);
+    expect(m.metaAgua(domingo), 2450);
+    expect(m.metaAgua(dia1), 2950); // dia de treino
+    pesa(m, 85); // conta 81 + 4/4 = 82 kg: 2870
+    expect(m.metaAgua(domingo), 2850);
+    expect(m.metaAgua(dia1), 3350);
+    pesa(m, 40);
+    expect(m.metaAgua(domingo), 1500); // piso
+    m.p.metaAgua = 2000;
+    expect(m.metaAgua(dia1), 2000);
+    // Com alerta de saúde, dia de treino não aumenta a água.
+    expect(criar(alerta: true).metaAgua(dia1), 2850);
+  });
+
+  test('copos da versão antiga viram 250 ml cada', () {
+    final d = Diario.fromJson({'s': 3, 'c': 5});
+    expect([d.sono, d.agua, d.goles.length], [3, 1250, 5]);
+    d.goles.add(300); // a lista aceita novos registros
+    final v = Diario.fromJson(Map<String, dynamic>.from(
+        jsonDecode(jsonEncode(d.toJson())) as Map));
+    expect(v.agua, 1550);
+  });
+
+  test('dados da versão 0.3 abrem sem os campos novos', () {
+    final m = criar();
+    fazer(m, TipoTreino.calistenia, dia1);
+    final j = jsonDecode(jsonEncode(m.d.toJson())) as Map;
+    final p = j['perfil'] as Map;
+    for (final k in [
+      'agua', 'voz', 'rvoz', 'bmus', 'cont', 'fem', 'pele', 'cabelo', //
+      'trava',
+    ]) {
+      expect(p.containsKey(k), isTrue, reason: k);
+      p.remove(k);
+    }
+    p['copos'] = 10;
+    final f = j['fin'] as Map;
+    for (final k in ['limites', 'objetivos', 'categorias']) {
+      expect(f.containsKey(k), isTrue, reason: k);
+      f.remove(k);
+    }
+    j['diario'] = {
+      '2027-01-04': {'s': 1, 'c': 2},
+    };
+    final d = Dados.fromJson(Map<String, dynamic>.from(j));
+    expect(d.sessoes.length, 1);
+    expect(d.diario['2027-01-04']!.agua, 500);
+    final q = d.perfil!;
+    expect([q.metaAgua, q.voz, q.baixarMusica, q.contagem, q.feminino, q.trava],
+        [0, true, true, 5, false, false]);
+    expect(Motor(d).dormiuMal(dia1), isTrue);
+  });
+
+  test('noite curta conta como ruim, mesmo sem dizer', () {
+    final m = criar();
+    void noite(int sono, int min) =>
+        m.d.diario[chaveDia(dia1)] = Diario(sono: sono, sonoMin: min);
+    expect(m.dormiuMal(dia1), isFalse);
+    noite(3, 270);
+    expect(m.dormiuMal(dia1), isTrue);
+    expect(m.energia(dia1), -1);
+    noite(3, 300);
+    expect(m.dormiuMal(dia1), isFalse);
+    noite(3, 0);
+    expect(m.dormiuMal(dia1), isFalse);
+    noite(1, 480);
+    expect(m.dormiuMal(dia1), isTrue);
+  });
+
+  test('motivo que se repete nas noites ruins vira conselho', () {
+    final m = criar();
+    void noite(int atras, int sono, String motivo) =>
+        m.d.diario[chaveDia(maisDias(dia1, -atras))] =
+            Diario(sono: sono, motivos: [motivo]);
+    noite(0, 1, 'Celular na cama');
+    noite(1, 3, 'Dormi cedo');
+    noite(2, 3, 'Dormi cedo');
+    expect(m.motivoDoSono(dia1), isNull);
+    noite(14, 1, 'Celular na cama'); // fora dos 14 dias
+    expect(m.motivoDoSono(dia1), isNull);
+    noite(5, 1, 'Celular na cama');
+    expect(m.motivoDoSono(dia1), 'Celular na cama');
+    expect(m.sugestoes(dia1), contains(dicasSono['Celular na cama']));
+  });
+
+  Sessao sessao(DateTime dia, {int minutos = 30, double razao = 1}) => Sessao(
+      dia: chaveDia(dia),
+      tipo: TipoTreino.calistenia,
+      titulo: 'Calistenia',
+      minutos: minutos,
+      pontos: 0,
+      esforco: 7,
+      razao: razao,
+      km: 0,
+      dores: const [],
+      itens: const []);
+
+  test('foco: só dá nota com dias suficientes', () {
+    final m = criar();
+    var f = m.foco(dia1);
+    expect(f.nota, isNull);
+    expect(f.partes, isEmpty);
+    expect(f.titulo, 'Conhecendo você');
+    expect(m.motivacao(dia1), contains('primeiro treino'));
+
+    m.d.sessoes.add(sessao(dia1));
+    f = m.foco(maisDias(dia1, 1)); // hoje ainda não conta como falta
+    expect(f.nota, isNull);
+    expect(f.partes.map((x) => x.nome), ['Constância', 'Treino completo']);
+    expect(f.partes.first.valor, 1);
+  });
+
+  test('foco: nota com os pesos de cada parte', () {
+    final m = criar(); // segunda a sábado
+    final domingo = maisDias(dia1, 6);
+    m.p.metaAgua = 2000;
+    for (var i = 0; i < 3; i++) {
+      m.d.sessoes.add(sessao(maisDias(dia1, i), razao: 0.8));
+    }
+    // (3/6 * 50 + 0,8 * 20) / 70
+    expect(m.foco(domingo).nota, 59);
+    for (var i = 0; i < 3; i++) {
+      m.d.diario[chaveDia(maisDias(dia1, i))] =
+          Diario(sono: i + 1, goles: [1000]);
+    }
+    // 25 + 16 + meia nota de sono (7,5) + meia de água (7,5)
+    final f = m.foco(domingo);
+    expect(f.nota, 56);
+    expect(f.partes.length, 4);
+    expect(f.titulo, 'Pegando o ritmo');
+  });
+
+  test('minutos por semana, de segunda a domingo', () {
+    final m = criar();
+    m.d.sessoes.addAll([
+      sessao(DateTime(2026, 12, 20), minutos: 99), // antes do período
+      sessao(DateTime(2027, 1, 3), minutos: 40), // domingo
+      sessao(dia1, minutos: 30),
+      sessao(DateTime(2027, 1, 10), minutos: 5), // domingo seguinte
+    ]);
+    expect(m.minutosPorSemana(DateTime(2027, 1, 10), 2), [
+      (DateTime(2026, 12, 28), 40),
+      (dia1, 35),
+    ]);
   });
 }

@@ -6,10 +6,12 @@ import 'armazem.dart';
 import 'recompensas.dart';
 import 'nativo.dart';
 import 'telas/financas.dart';
+import 'telas/gasto_rapido.dart';
 import 'telas/hoje.dart';
 import 'telas/perfil.dart';
 import 'telas/questionario.dart';
 import 'telas/tarefas.dart';
+import 'telas/trava.dart';
 import 'telas/treino.dart';
 import 'widgets/boneco.dart';
 
@@ -75,8 +77,9 @@ class MeuApp extends StatelessWidget {
           theme: criarTema(Brightness.light, cor),
           darkTheme: criarTema(Brightness.dark, cor),
           builder: (context, filho) => Vestuario(
-              item: armazem.perfil?.item ?? '',
-              child: filho ?? const SizedBox()),
+              visual: visualDe(armazem.perfil),
+              child: Porteiro(
+                  armazem: armazem, child: filho ?? const SizedBox())),
           home: armazem.perfil == null
               ? TelaQuestionario(armazem: armazem)
               : Casca(armazem: armazem),
@@ -102,11 +105,28 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.armazem.travado.addListener(_atalho);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _atalho());
+  }
+
+  /// Abre direto onde o atalho ou o widget pediu, depois de desbloquear.
+  Future<void> _atalho() async {
+    if (widget.armazem.travado.value) return;
+    final d = await Nativo.destino();
+    if (d == null || !mounted || widget.armazem.emTreino) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() => _aba = d == 'gasto' ? 3 : d == 'tarefa' ? 2 : 0);
+    if (d == 'gasto' && widget.armazem.dados.financas.contas.isNotEmpty) {
+      gastoRapido(context, widget.armazem);
+    } else if (d == 'tarefa') {
+      editarTarefa(context, widget.armazem);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.armazem.travado.removeListener(_atalho);
     super.dispose();
   }
 
@@ -116,6 +136,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       setState(() {});
       widget.armazem.sincronizar();
+      _atalho();
     }
   }
 

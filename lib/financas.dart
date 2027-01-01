@@ -160,6 +160,11 @@ class Lancamento {
 
   /// Já saiu ou entrou na conta. No cartão quem paga é a fatura.
   bool pago;
+  String nota;
+
+  /// Fatura para onde foram trazidas as parcelas seguintes, e o desconto.
+  int? antecipa;
+  int desconto;
   Lancamento(
       {required this.id,
       required this.tipo,
@@ -171,7 +176,10 @@ class Lancamento {
       this.cartaoId,
       this.destinoId,
       this.parcelas = 1,
-      this.pago = true});
+      this.pago = true,
+      this.nota = '',
+      this.antecipa,
+      this.desconto = 0});
 
   /// Parcela k (a partir de 0). Os centavos que sobram vão na primeira.
   int parcela(int k) =>
@@ -189,6 +197,9 @@ class Lancamento {
         'dest': destinoId,
         'parc': parcelas,
         'pago': pago,
+        if (nota.isNotEmpty) 'nota': nota,
+        if (antecipa != null) 'ant': antecipa,
+        if (desconto > 0) 'desc': desconto,
       };
   factory Lancamento.fromJson(Map<String, dynamic> j) => Lancamento(
         id: j['id'] as String,
@@ -202,6 +213,9 @@ class Lancamento {
         destinoId: j['dest'] as String?,
         parcelas: (j['parc'] as num).toInt(),
         pago: j['pago'] as bool,
+        nota: j['nota'] as String? ?? '',
+        antecipa: (j['ant'] as num?)?.toInt(),
+        desconto: (j['desc'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -302,6 +316,44 @@ class Fixa {
       );
 }
 
+/// Dinheiro guardado para algo: moto, reserva, viagem.
+class Objetivo {
+  final String id;
+  String nome;
+  int alvo;
+
+  /// Mês em que quer chegar lá, ou null.
+  int? prazo;
+
+  /// Conta cujo saldo é o guardado. Null = a pessoa informa [guardado].
+  String? contaId;
+  int guardado;
+  Objetivo(
+      {required this.id,
+      required this.nome,
+      required this.alvo,
+      this.prazo,
+      this.contaId,
+      this.guardado = 0});
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'n': nome,
+        'alvo': alvo,
+        'prazo': prazo,
+        'conta': contaId,
+        'g': guardado,
+      };
+  factory Objetivo.fromJson(Map<String, dynamic> j) => Objetivo(
+        id: j['id'] as String,
+        nome: j['n'] as String,
+        alvo: (j['alvo'] as num).toInt(),
+        prazo: (j['prazo'] as num?)?.toInt(),
+        contaId: j['conta'] as String?,
+        guardado: (j['g'] as num).toInt(),
+      );
+}
+
 class DadosFinanceiros {
   List<Conta> contas;
   List<Cartao> cartoes;
@@ -310,6 +362,13 @@ class DadosFinanceiros {
 
   /// Pagamentos de fatura, por "idCartao|mês".
   Map<String, List<Pagamento>> faturas;
+
+  /// Quanto quer gastar por mês em cada categoria.
+  Map<String, int> limites;
+  List<Objetivo> objetivos;
+
+  /// Categorias criadas pela pessoa.
+  List<String> categorias;
   bool ocultar;
   DadosFinanceiros(
       {List<Conta>? contas,
@@ -317,12 +376,18 @@ class DadosFinanceiros {
       List<Lancamento>? lancamentos,
       List<Fixa>? fixas,
       Map<String, List<Pagamento>>? faturas,
+      Map<String, int>? limites,
+      List<Objetivo>? objetivos,
+      List<String>? categorias,
       this.ocultar = false})
       : contas = contas ?? [],
         cartoes = cartoes ?? [],
         lancamentos = lancamentos ?? [],
         fixas = fixas ?? [],
-        faturas = faturas ?? {};
+        faturas = faturas ?? {},
+        limites = limites ?? {},
+        objetivos = objetivos ?? [],
+        categorias = categorias ?? [];
 
   Map<String, dynamic> toJson() => {
         'contas': contas.map((e) => e.toJson()).toList(),
@@ -331,12 +396,15 @@ class DadosFinanceiros {
         'fixas': fixas.map((e) => e.toJson()).toList(),
         'faturas': faturas
             .map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
+        'limites': limites,
+        'objetivos': objetivos.map((e) => e.toJson()).toList(),
+        'categorias': categorias,
         'ocultar': ocultar,
       };
 
   factory DadosFinanceiros.fromJson(Map<String, dynamic> j) {
     List<T> l<T>(String k, T Function(Map<String, dynamic>) f) => [
-          for (final e in j[k] as List) f(Map<String, dynamic>.from(e as Map)),
+          for (final e in j[k] as List? ?? const []) f(Map<String, dynamic>.from(e as Map)),
         ];
     return DadosFinanceiros(
       contas: l('contas', Conta.fromJson),
@@ -350,6 +418,12 @@ class DadosFinanceiros {
               Pagamento.fromJson(Map<String, dynamic>.from(p as Map)),
           ],
       },
+      limites: {
+        for (final e in (j['limites'] as Map? ?? const {}).entries)
+          e.key as String: (e.value as num).toInt(),
+      },
+      objetivos: l('objetivos', Objetivo.fromJson),
+      categorias: List<String>.from(j['categorias'] as List? ?? const []),
       ocultar: j['ocultar'] as bool? ?? false,
     );
   }
@@ -417,6 +491,21 @@ class ResumoMes {
       this.atrasado, this.fim, this.movimentos, this.atrasados);
 }
 
+class Divida {
+  final String nome;
+  final int faltam;
+  final int total;
+  final int parcela;
+
+  /// Mês da última parcela.
+  final int fim;
+  final Fixa? fixa;
+  final Lancamento? lancamento;
+  final Cartao? cartao;
+  const Divida(this.nome, this.faltam, this.total, this.parcela, this.fim,
+      {this.fixa, this.lancamento, this.cartao});
+}
+
 /// Calcula saldos, faturas e previsão.
 class Caixa {
   final DadosFinanceiros f;
@@ -447,16 +536,16 @@ class Caixa {
     for (final l in f.lancamentos) {
       if (l.cartaoId != c.id) continue;
       final k = fatura - c.faturaDe(DateTime.parse(l.dia));
-      if (k < 0 || k >= l.parcelas) continue;
-      final v = l.parcela(k);
-      out.add(ItemFatura(
-          l.dia,
-          l.descricao,
-          l.tipo == TipoLancamento.entrada ? -v : v,
-          l.categoria,
-          l.parcelas > 1 ? '${k + 1} de ${l.parcelas}' : '',
-          l,
-          null));
+      for (final (v, detalhe) in _partes(l, k, fatura)) {
+        out.add(ItemFatura(
+            l.dia,
+            l.descricao,
+            l.tipo == TipoLancamento.entrada ? -v : v,
+            l.categoria,
+            detalhe,
+            l,
+            null));
+      }
     }
     for (final x in f.fixas) {
       if (x.cartaoId != c.id) continue;
@@ -464,10 +553,46 @@ class Caixa {
         final dia = diaNoMes(m, x.diaDoMes);
         if (!x.valeEm(m) || c.faturaDe(dia) != fatura) continue;
         out.add(ItemFatura(chaveDia(dia), x.descricao,
-            x.entrada ? -x.valor : x.valor, x.categoria, x.detalhe(m), null, x));
+            x.entrada ? -x.valor : x.valor, x.categoria,
+            x.totalParcelas > 0 ? 'parcela ${x.detalhe(m)}' : '', null, x));
       }
     }
     return out..sort((a, b) => b.dia.compareTo(a.dia));
+  }
+
+  /// O que uma compra põe na fatura em que cairia a parcela [k].
+  List<(int, String)> _partes(Lancamento l, int k, int fatura) {
+    final ant = l.antecipa;
+    if (k < 0 || (ant != null && fatura > ant)) return const [];
+    final out = [
+      if (k < l.parcelas)
+        (l.parcela(k), l.parcelas > 1 ? 'parcela ${k + 1} de ${l.parcelas}' : ''),
+    ];
+    if (fatura == ant && k + 1 < l.parcelas) {
+      var soma = 0;
+      for (var i = k + 1; i < l.parcelas; i++) {
+        soma += l.parcela(i);
+      }
+      final n = l.parcelas - k - 1;
+      out.add((
+        math.max(0, soma - l.desconto),
+        n == 1 ? '1 parcela antecipada' : '$n parcelas antecipadas'
+      ));
+    }
+    return out;
+  }
+
+  /// Parcelas que dá para trazer para a fatura aberta: quantas e quanto.
+  (int, int) antecipaveis(Lancamento l) {
+    final c = cartao(l.cartaoId);
+    if (c == null || l.antecipa != null) return (0, 0);
+    final k = faturaAberta(c) - c.faturaDe(DateTime.parse(l.dia));
+    var soma = 0, n = 0;
+    for (var i = math.max(0, k + 1); i < l.parcelas; i++) {
+      soma += l.parcela(i);
+      n++;
+    }
+    return (n, soma);
   }
 
   int totalFatura(Cartao c, int fatura) =>
@@ -482,7 +607,17 @@ class Caixa {
   /// Quanto falta pagar. Zero nas faturas anteriores ao controle.
   int abertoFatura(Cartao c, int fatura) => fatura < c.desde
       ? 0
-      : math.max(0, totalFatura(c, fatura) - pagoFatura(c, fatura));
+      : math.max(0,
+          totalFatura(c, fatura) - pagoFatura(c, fatura) - credito(c, fatura));
+
+  /// Crédito que sobrou das faturas anteriores: estorno ou pagamento a mais.
+  int credito(Cartao c, int fatura) {
+    var sobra = 0;
+    for (var m = c.desde; m < fatura; m++) {
+      sobra = math.max(0, sobra + pagoFatura(c, m) - totalFatura(c, m));
+    }
+    return sobra;
+  }
 
   /// Fatura que recebe uma compra feita hoje.
   int faturaAberta(Cartao c) => c.faturaDe(hoje);
@@ -498,11 +633,14 @@ class Caixa {
           ultima, c.faturaDe(DateTime.parse(l.dia)) + l.parcelas - 1);
     }
     var total = 0;
+    var sobra = 0;
     for (var m = c.desde; m <= ultima; m++) {
       final soma = itensFatura(c, m)
           .where((i) => m <= aberta || i.fixa == null)
           .fold<int>(0, (a, i) => a + i.valor);
-      total += math.max(0, soma - pagoFatura(c, m));
+      final falta = soma - pagoFatura(c, m) - sobra;
+      total += math.max(0, falta);
+      sobra = math.max(0, -falta);
     }
     return total;
   }
@@ -535,9 +673,12 @@ class Caixa {
     }
     for (final x in f.fixas) {
       if (x.contaId == null) continue;
-      for (var m = x.inicio; m <= math.min(ate, x.fim ?? ate); m++) {
+      // Mês futuro já pago também mexe no saldo de agora.
+      final ultimo = x.pagos.keys.fold(ate, math.max);
+      for (var m = x.inicio; m <= math.min(ultimo, x.fim ?? ultimo); m++) {
         if (!x.valeEm(m)) continue;
         final p = x.pagos[m];
+        if (m > ate && (p == null || mesDaChave(p.dia) > ate)) continue;
         final v = p?.valor ?? x.valor;
         out.add(Movimento(
             dia: p?.dia ?? chaveDia(diaNoMes(m, x.diaDoMes)),
@@ -553,9 +694,11 @@ class Caixa {
       }
     }
     for (final c in f.cartoes) {
+      var sobra = 0;
       for (var m = c.desde; m <= ate; m++) {
-        final v = abertoFatura(c, m);
-        if (v == 0) continue;
+        final v = totalFatura(c, m) - pagoFatura(c, m) - sobra;
+        sobra = math.max(0, -v);
+        if (v <= 0) continue;
         out.add(Movimento(
             dia: chaveDia(c.venceEm(m)),
             descricao: 'Fatura ${c.nome}',
@@ -599,12 +742,20 @@ class Caixa {
 
   /// Previsto = saldo de hoje + tudo o que falta até o fim do mês.
   /// O fim de um mês é o saldo anterior do seguinte.
-  ResumoMes resumo(int mes) {
+  ResumoMes resumo(int mes) => _resumo(mes, null);
+
+  /// Vários meses seguidos, calculando os movimentos uma vez só.
+  List<ResumoMes> resumos(int de, int ate) {
+    final l = movimentosAte(math.max(ate, mesAtual));
+    return [for (var m = de; m <= ate; m++) _resumo(m, l)];
+  }
+
+  ResumoMes _resumo(int mes, List<Movimento>? prontos) {
     final somam = {
       for (final c in f.contas)
         if (c.soma) c.id,
     };
-    final todos = movimentosAte(math.max(mes, mesAtual))
+    final todos = (prontos ?? movimentosAte(math.max(mes, mesAtual)))
         .where((m) => somam.contains(m.contaId))
         .toList();
     final inicial = f.contas
@@ -643,27 +794,93 @@ class Caixa {
         anterior + entradas - saidas + atraso, doMes, atrasados);
   }
 
-  /// Gasto de cada categoria no mês. No cartão, conta o que está na fatura
-  /// que vence no mês, parcela por parcela.
+  /// Tudo o que foi gasto no mês, item por item. No cartão, conta o que está
+  /// na fatura que vence no mês, parcela por parcela.
+  List<ItemFatura> gastos(int mes) => [
+        for (final m in movimentosAte(mes))
+          if (m.mes == mes &&
+              m.valor < 0 &&
+              (m.origem == Origem.lancamento || m.origem == Origem.fixa))
+            ItemFatura(m.dia, m.descricao, -m.valor, m.categoria, m.detalhe,
+                m.lancamento, m.fixa),
+        for (final c in f.cartoes)
+          if (mes >= c.desde) ...itensFatura(c, mes),
+      ];
+
   List<(String, int)> gastosPorCategoria(int mes) {
     final out = <String, int>{};
-    void soma(String c, int v) => out[c] = (out[c] ?? 0) + v;
-    for (final m in movimentosAte(mes)) {
-      if (m.mes != mes || m.valor >= 0) continue;
-      if (m.origem == Origem.lancamento || m.origem == Origem.fixa) {
-        soma(m.categoria, -m.valor);
-      }
-    }
-    for (final c in f.cartoes) {
-      if (mes < c.desde) continue;
-      for (final i in itensFatura(c, mes)) {
-        soma(i.categoria, i.valor);
-      }
+    for (final i in gastos(mes)) {
+      out[i.categoria] = (out[i.categoria] ?? 0) + i.valor;
     }
     return [
       for (final e in out.entries)
         if (e.value > 0) (e.key, e.value),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
+  }
+
+  /// Quanto dá para gastar por dia, de hoje até o fim do mês, sem ficar no
+  /// vermelho. Zero se a previsão já é negativa.
+  int porDia(ResumoMes r) {
+    final dias = DateTime(hoje.year, hoje.month + 1, 0).day - hoje.day + 1;
+    return math.max(0, r.fim) ~/ dias;
+  }
+
+  /// Empréstimos e compras parceladas que ainda faltam pagar.
+  List<Divida> dividas() {
+    final out = <Divida>[];
+    for (final x in f.fixas) {
+      if (x.entrada || x.totalParcelas == 0 || x.fim == null) continue;
+      final c = cartao(x.cartaoId);
+      var n = 0;
+      for (var m = x.inicio; m <= x.fim!; m++) {
+        if (!x.valeEm(m)) continue;
+        if (c == null ? !x.pagos.containsKey(m) : m >= mesAtual) n++;
+      }
+      if (n > 0) {
+        out.add(Divida(x.descricao, n, n * x.valor, x.valor, x.fim!, fixa: x));
+      }
+    }
+    for (final c in f.cartoes) {
+      final abertas = <int, bool>{};
+      for (final l in f.lancamentos) {
+        if (l.cartaoId != c.id ||
+            l.parcelas < 2 ||
+            l.tipo != TipoLancamento.saida) {
+          continue;
+        }
+        final ini = c.faturaDe(DateTime.parse(l.dia));
+        var n = 0, total = 0, fim = 0;
+        for (var k = 0; k < l.parcelas; k++) {
+          final m = ini + k;
+          if (!abertas.putIfAbsent(m, () => abertoFatura(c, m) > 0)) continue;
+          final partes = _partes(l, k, m);
+          if (partes.isEmpty) continue;
+          for (final (v, _) in partes) {
+            total += v;
+          }
+          n += m == l.antecipa ? l.parcelas - k : 1;
+          fim = m;
+        }
+        if (n > 0) {
+          out.add(Divida(l.descricao, n, total, l.parcela(1), fim,
+              lancamento: l, cartao: c));
+        }
+      }
+    }
+    return out..sort((a, b) => b.total.compareTo(a.total));
+  }
+
+  int guardado(Objetivo o) {
+    final c = conta(o.contaId);
+    return c == null ? o.guardado : math.max(0, saldoConta(c));
+  }
+
+  /// Quanto guardar por mês, contando este, para chegar no prazo.
+  /// Null sem prazo ou com o prazo vencido.
+  int? porMes(Objetivo o) {
+    if (o.prazo == null || o.prazo! < mesAtual) return null;
+    final falta = math.max(0, o.alvo - guardado(o));
+    return (falta / (o.prazo! - mesAtual + 1)).ceil();
   }
 
   /// Contas a pagar atrasadas ou que vencem em até [dias] dias.
@@ -676,6 +893,53 @@ class Caixa {
             m.origem != Origem.transferencia &&
             m.dia.compareTo(limite) <= 0)
         .toList();
+  }
+
+  // ------------------------------------------------------ lançar depressa
+
+  List<Lancamento> get _gastosRecentes {
+    final l = f.lancamentos.where((l) => l.tipo == TipoLancamento.saida);
+    final v = l.toList()..sort((a, b) => b.dia.compareTo(a.dia));
+    return v.take(60).toList();
+  }
+
+  /// Categorias da mais usada para a menos.
+  List<String> categoriasFrequentes() => _maisUsados([
+        for (final l in _gastosRecentes) l.categoria,
+      ]);
+
+  /// Conta ou cartão usado com mais frequência. Null se nada foi lançado.
+  ({String? contaId, String? cartaoId})? origemFrequente() {
+    final l = _maisUsados([
+      for (final l in _gastosRecentes)
+        if (conta(l.contaId) != null || cartao(l.cartaoId) != null)
+          l.cartaoId == null ? 'a${l.contaId}' : 'c${l.cartaoId}',
+    ]);
+    if (l.isEmpty) return null;
+    final id = l.first.substring(1);
+    return l.first.startsWith('c')
+        ? (contaId: null, cartaoId: id)
+        : (contaId: id, cartaoId: null);
+  }
+
+  /// Últimos gastos com descrições diferentes, para repetir com um toque.
+  List<Lancamento> paraRepetir(int n) {
+    final vistos = <String>{};
+    return [
+      for (final l in _gastosRecentes)
+        if (l.descricao != l.categoria &&
+            (conta(l.contaId) != null || cartao(l.cartaoId) != null) &&
+            vistos.add(l.descricao.toLowerCase()))
+          l,
+    ].take(n).toList();
+  }
+
+  static List<String> _maisUsados(List<String> l) {
+    final n = <String, int>{};
+    for (final x in l) {
+      n[x] = (n[x] ?? 0) + 1;
+    }
+    return n.keys.toList()..sort((a, b) => n[b]!.compareTo(n[a]!));
   }
 
   // --------------------------------------------------------------- ações
@@ -729,6 +993,7 @@ class Caixa {
       f.fixas.any((x) =>
           x.contaId == id || x.pagos.values.any((p) => p.contaId == id)) ||
       f.cartoes.any((c) => c.contaId == id) ||
+      f.objetivos.any((o) => o.contaId == id) ||
       f.faturas.values.any((l) => l.any((p) => p.contaId == id));
 
   bool cartaoEmUso(String id) =>

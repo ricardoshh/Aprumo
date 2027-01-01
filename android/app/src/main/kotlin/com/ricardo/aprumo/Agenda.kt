@@ -33,9 +33,10 @@ object Agenda {
         null
     }
 
-    fun abrirApp(c: Context): PendingIntent = PendingIntent.getActivity(
-        c, 1,
+    fun abrirApp(c: Context, ir: String? = null): PendingIntent = PendingIntent.getActivity(
+        c, if (ir == null) 1 else 3,
         Intent(c, MainActivity::class.java)
+            .apply { if (ir != null) putExtra("ir", ir) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )

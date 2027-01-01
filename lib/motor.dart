@@ -42,7 +42,40 @@ class Motor {
   Ajuste? _ajusteDe(DateTime hoje) =>
       ajuste != null && ajuste!.dia == chaveDia(hoje) ? ajuste : null;
 
-  bool dormiuMal(DateTime hoje) => d.diario[chaveDia(hoje)]?.sono == 1;
+  /// Noite ruim: a pessoa disse, ou dormiu menos de 5 horas.
+  bool dormiuMal(DateTime hoje) {
+    final x = d.diario[chaveDia(hoje)];
+    return x != null && (x.sono == 1 || (x.sonoMin > 0 && x.sonoMin < 300));
+  }
+
+  /// Água do dia em ml. São 35 ml por quilo; do peso acima do IMC 25 só um
+  /// quarto conta, porque gordura guarda pouca água. Dia de treino soma 500.
+  int metaAgua(DateTime dia) {
+    if (p.metaAgua > 0) return p.metaAgua;
+    final kg = d.pesos.isEmpty ? 70.0 : d.pesos.last.kg;
+    final m = p.alturaCm / 100;
+    final teto = 25 * m * m;
+    final base = kg <= teto ? kg : teto + (kg - teto) * 0.25;
+    final treina = !modoLeve &&
+        tiposDoDia(dia).any((t) => t != TipoTreino.recuperacao);
+    final ml = (base * 35 + (treina ? 500 : 0)).clamp(1500, 4000);
+    return (ml / 50).round() * 50;
+  }
+
+  /// Motivo mais citado nas noites ruins dos últimos 14 dias.
+  String? motivoDoSono(DateTime hoje) {
+    final n = <String, int>{};
+    for (var i = 0; i < 14; i++) {
+      final x = d.diario[chaveDia(maisDias(hoje, -i))];
+      if (x == null || x.sono != 1) continue;
+      for (final m in x.motivos) {
+        n[m] = (n[m] ?? 0) + 1;
+      }
+    }
+    final l = n.entries.where((e) => e.value >= 2).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return l.isEmpty ? null : l.first.key;
+  }
 
   /// -1 = mais leve, 0 = normal, 1 = mais forte.
   int energia(DateTime hoje) =>
@@ -694,6 +727,69 @@ class Motor {
     d.cargas[e.id] = nova;
   }
 
+  // -------------------------------------------------- troca durante o treino
+
+  /// Exercícios que podem entrar no lugar de [id], do mais parecido ao menos.
+  List<Exercicio> alternativas(String id, Treino t, DateTime hoje) {
+    final e = exercicio(id);
+    if (e == null) return const [];
+    final r = restricoes(hoje);
+    final usados = {for (final p in t.passos) p.exercicioId};
+    return catalogo
+        .where((x) =>
+            x.familia == e.familia &&
+            x.carga == e.carga &&
+            !usados.contains(x.id) &&
+            liberado(x, hoje, r))
+        .toList()
+      ..sort((a, b) =>
+          (a.nivel - e.nivel).abs().compareTo((b.nivel - e.nivel).abs()));
+  }
+
+  /// Troca as séries que faltam, a partir do passo [i]. As já feitas ficam.
+  Treino trocar(Treino t, int i, Exercicio novo, DateTime hoje) {
+    final velho = exercicio(t.passos[i].exercicioId)!;
+    final meta = novo.carga
+        ? (d.capacidades[novo.id]?.valor ?? novo.inicio).round()
+        : metaPorSerie(novo, hoje);
+    return Treino(
+      tipo: t.tipo,
+      titulo: t.titulo,
+      resumo: t.resumo,
+      chave: t.chave,
+      leve: t.leve,
+      passos: [
+        for (final (j, p) in t.passos.indexed)
+          if (j >= i && p.exercicioId == velho.id)
+            Passo(
+              tipo: p.tipo,
+              titulo: novo.nome,
+              detalhe: p.detalhe,
+              // No cardio o tempo do bloco é do treino, não do exercício.
+              segundos: p.tipo == TipoPasso.correr
+                  ? p.segundos
+                  : (novo.porTempo ? meta : 0),
+              reps: p.tipo == TipoPasso.correr || novo.porTempo ? 0 : meta,
+              exercicioId: novo.id,
+              kg: novo.carga ? d.cargas[novo.id] ?? 0 : 0,
+              anim: novo.anim,
+            )
+          else if (j >= i &&
+              p.tipo == TipoPasso.descanso &&
+              p.detalhe.startsWith('Depois: ${velho.nome}'))
+            Passo(
+              tipo: p.tipo,
+              titulo: p.titulo,
+              detalhe: p.detalhe.replaceFirst(velho.nome, novo.nome),
+              segundos: p.segundos,
+              anim: novo.anim,
+            )
+          else
+            p,
+      ],
+    );
+  }
+
   // ------------------------------------------------------------ recordes
 
   /// Melhor marca de cada exercício e da corrida, da mais recente à antiga.
@@ -1096,7 +1192,7 @@ class Motor {
     final out = <String>[];
     if (modoLeve) {
       out.add('Você marcou um sinal de alerta de saúde. Os treinos ficam leves '
-          'até um médico liberar. Depois, atualize no perfil.');
+          'até um médico liberar. Depois, atualize em Configurações.');
     }
     final dor = p.doresAtivas(hoje);
     if (dor.isNotEmpty) {
@@ -1125,6 +1221,8 @@ class Motor {
       out.add('Você dormiu mal em $noites das últimas 7 noites. Priorize o '
           'sono: sem ele, treinar mais não traz resultado.');
     }
+    final motivo = dicasSono[motivoDoSono(hoje)];
+    if (motivo != null) out.add(motivo);
 
     var faltas = 0;
     var previstos = 0;
@@ -1138,7 +1236,7 @@ class Motor {
     }
     if (previstos >= 4 && faltas / previstos >= 0.5) {
       out.add('Você faltou em $faltas dos últimos $previstos dias de treino. '
-          'Tente menos dias ou treinos mais curtos no perfil: '
+          'Tente menos dias ou treinos mais curtos em Configurações: '
           'constância vale mais que volume.');
     }
 
@@ -1259,3 +1357,21 @@ String tempoCurto(int s) {
 
 String relogio(int s) =>
     '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+
+/// Conselho para cada motivo de noite ruim que se repete.
+const dicasSono = {
+  'Dormi tarde': 'Você vem dormindo tarde. Marque uma hora fixa para deitar e '
+      'adiante 15 minutos por noite.',
+  'Celular na cama': 'O celular na cama tem atrapalhado seu sono. Deixe '
+      'carregando longe da cama.',
+  'Café ou energético': 'Café ou energético tem atrapalhado seu sono. Evite '
+      'nas 8 horas antes de deitar.',
+  'Cabeça cheia': 'Você deita com a cabeça cheia. Anote as pendências em '
+      'Tarefas antes de dormir.',
+  'Calor ou barulho': 'Calor ou barulho tem atrapalhado seu sono. Ventilador '
+      'ajuda nos dois.',
+  'Acordei várias vezes': 'Você acorda várias vezes à noite. Beba menos '
+      'líquido nas 2 horas antes de deitar. Se continuar, fale com um médico.',
+  'Dor': 'Dor tem atrapalhado seu sono. Se passar de uma semana, procure um '
+      'médico.',
+};

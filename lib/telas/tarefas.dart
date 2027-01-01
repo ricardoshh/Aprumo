@@ -5,6 +5,7 @@ import '../financas.dart';
 import '../modelos.dart';
 import '../motor.dart';
 import '../widgets/comuns.dart';
+import 'calendario.dart';
 
 class TelaTarefas extends StatefulWidget {
   final Armazem armazem;
@@ -15,11 +16,13 @@ class TelaTarefas extends StatefulWidget {
 }
 
 class _TelaTarefasState extends State<TelaTarefas> {
-  bool _metas = false;
+  /// 0 = tarefas, 1 = metas, 2 = calendário.
+  int _parte = 0;
+  bool get _metas => _parte == 1;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        floatingActionButton: FloatingActionButton.extended(
+        floatingActionButton: _parte == 2 ? null : FloatingActionButton.extended(
           onPressed: () => _metas
               ? editarMeta(context, widget.armazem)
               : editarTarefa(context, widget.armazem),
@@ -29,15 +32,20 @@ class _TelaTarefasState extends State<TelaTarefas> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
           children: [
-            SegmentedButton<bool>(
+            SegmentedButton<int>(
+              showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: false, label: Text('Tarefas')),
-                ButtonSegment(value: true, label: Text('Metas')),
+                ButtonSegment(value: 0, label: Text('Tarefas')),
+                ButtonSegment(value: 1, label: Text('Metas')),
+                ButtonSegment(value: 2, label: Text('Calendário')),
               ],
-              selected: {_metas},
-              onSelectionChanged: (s) => setState(() => _metas = s.first),
+              selected: {_parte},
+              onSelectionChanged: (s) => setState(() => _parte = s.first),
             ),
-            ...(_metas ? _listaMetas() : _listaTarefas()),
+            if (_parte == 2)
+              Calendario(armazem: widget.armazem)
+            else
+              ...(_metas ? _listaMetas() : _listaTarefas()),
           ],
         ),
       );
@@ -234,20 +242,23 @@ class LinhaTarefa extends StatelessWidget {
 }
 
 Future<void> editarTarefa(BuildContext context, Armazem armazem,
-        {Tarefa? tarefa, String? metaId}) =>
+        {Tarefa? tarefa, String? metaId, String? dia}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) =>
-          _FormTarefa(armazem: armazem, tarefa: tarefa, metaId: metaId),
+          _FormTarefa(
+              armazem: armazem, tarefa: tarefa, metaId: metaId, dia: dia),
     );
 
 class _FormTarefa extends StatefulWidget {
   final Armazem armazem;
   final Tarefa? tarefa;
   final String? metaId;
-  const _FormTarefa({required this.armazem, this.tarefa, this.metaId});
+  final String? dia;
+  const _FormTarefa(
+      {required this.armazem, this.tarefa, this.metaId, this.dia});
 
   @override
   State<_FormTarefa> createState() => _FormTarefaState();
@@ -257,7 +268,8 @@ class _FormTarefaState extends State<_FormTarefa> {
   late final _titulo = TextEditingController(text: widget.tarefa?.titulo);
   late String? _dia = widget.tarefa != null
       ? widget.tarefa!.dia
-      : (widget.metaId == null ? chaveDia(DateTime.now()) : null);
+      : widget.dia ??
+          (widget.metaId == null ? chaveDia(DateTime.now()) : null);
   late String _repete = widget.tarefa?.repete ?? '';
   late String? _meta = widget.tarefa?.metaId ?? widget.metaId;
   String? _erro;

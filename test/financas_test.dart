@@ -70,7 +70,7 @@ void main() {
     final k = f.cartoes.first;
     expect([for (var i = 1; i <= 4; i++) x.totalFatura(k, jan + i)],
         [3334, 3333, 3333, 0]);
-    expect(x.itensFatura(k, jan + 2).single.detalhe, '2 de 3');
+    expect(x.itensFatura(k, jan + 2).single.detalhe, 'parcela 2 de 3');
     expect(x.limiteUsado(k), 10000);
   });
 
@@ -231,5 +231,203 @@ void main() {
     final v = DadosFinanceiros.fromJson(
         Map<String, dynamic>.from(jsonDecode(t) as Map));
     expect(jsonEncode(v.toJson()), t);
+  });
+
+  test('lançar depressa sugere o que a pessoa mais usa', () {
+    final f = base();
+    expect(Caixa(f, hoje).origemFrequente(), isNull);
+    for (var i = 1; i <= 3; i++) {
+      f.lancamentos.add(compra('2027-01-0$i', 1000 + i)..descricao = 'Padaria');
+    }
+    f.lancamentos.add(Lancamento(
+        id: 'x',
+        tipo: TipoLancamento.saida,
+        descricao: 'Uber',
+        valor: 900,
+        dia: '2027-01-09',
+        contaId: 'c',
+        categoria: 'Transporte'));
+    final x = Caixa(f, hoje);
+    expect(x.origemFrequente()!.cartaoId, 'k');
+    expect(x.categoriasFrequentes(), ['Mercado', 'Transporte']);
+    expect(x.paraRepetir(4).map((l) => l.descricao), ['Uber', 'Padaria']);
+  });
+
+  Lancamento noCartao(TipoLancamento tipo, String dia, int valor) =>
+      compra(dia, valor)..tipo = tipo;
+
+  test('antecipar traz as parcelas para a fatura aberta, com desconto', () {
+    // 4 parcelas de 3000: janeiro (antes do controle), fevereiro, março, abril.
+    final l = compra('2026-12-10', 12000, parcelas: 4);
+    final f = base()..lancamentos.add(l);
+    final x = Caixa(f, hoje);
+    final k = f.cartoes.first;
+    expect(x.antecipaveis(l), (2, 6000));
+    expect(x.limiteUsado(k), 9000);
+    var d = x.dividas().single;
+    expect([d.faltam, d.total, d.parcela, d.fim], [3, 9000, 3000, jan + 3]);
+
+    l
+      ..antecipa = x.faturaAberta(k)
+      ..desconto = 500;
+    expect([for (var m = jan; m <= jan + 3; m++) x.totalFatura(k, m)],
+        [3000, 8500, 0, 0]);
+    expect(x.itensFatura(k, jan + 1).map((i) => i.detalhe),
+        containsAll(['parcela 2 de 4', '2 parcelas antecipadas']));
+    expect(x.limiteUsado(k), 8500);
+    expect(x.antecipaveis(l), (0, 0));
+    d = x.dividas().single;
+    expect([d.total, d.fim], [8500, jan + 1]);
+    expect(x.resumo(jan + 1).saidas, 8500);
+    expect(x.resumo(jan + 2).saidas, 0);
+  });
+
+  test('estorno maior que a fatura vira crédito na seguinte', () {
+    final f = base()
+      ..lancamentos.addAll([
+        compra('2027-01-10', 10000),
+        noCartao(TipoLancamento.entrada, '2027-01-11', 15000),
+        compra('2027-02-05', 8000),
+      ]);
+    final x = Caixa(f, hoje);
+    final k = f.cartoes.first;
+    expect(x.totalFatura(k, jan + 1), -5000);
+    expect(x.abertoFatura(k, jan + 1), 0);
+    expect(x.credito(k, jan + 2), 5000);
+    expect(x.abertoFatura(k, jan + 2), 3000);
+    expect(x.credito(k, jan + 3), 0);
+    expect(x.limiteUsado(k), 3000);
+    expect(x.resumo(jan + 1).saidas, 0);
+    expect(x.resumo(jan + 2).saidas, 3000);
+  });
+
+  Fixa aluguel() => Fixa(
+      id: 'a',
+      entrada: false,
+      descricao: 'Aluguel',
+      valor: 120000,
+      diaDoMes: 20,
+      contaId: 'c',
+      categoria: 'Moradia',
+      inicio: jan);
+
+  test('fixa do mês que vem paga hoje sai do saldo de hoje', () {
+    final f = base()..fixas.add(aluguel());
+    final x = Caixa(f, hoje);
+    x.pagar(x.resumo(jan + 1).movimentos.single, valor: 120000, contaId: 'c');
+    expect(f.fixas.single.pagos.keys, [jan + 1]);
+    expect(x.saldoAtual, 30000);
+    final j = x.resumo(jan);
+    expect([j.saidas, j.fim], [240000, -90000]); // janeiro e fevereiro
+    final fev = x.resumo(jan + 1);
+    expect([fev.anterior, fev.saidas, fev.fim], [-90000, 0, -90000]);
+    x.desfazer(j.movimentos.firstWhere((m) => m.feito));
+    expect(x.saldoAtual, 150000);
+  });
+
+  test('vários meses de uma vez dão o mesmo que um por um', () {
+    final f = base()
+      ..fixas.add(aluguel()
+        ..pagos[jan + 2] = const Pagamento('2027-01-12', 120000, 'c'))
+      ..lancamentos.addAll([
+        compra('2027-01-10', 30000, parcelas: 5),
+        noCartao(TipoLancamento.entrada, '2027-02-10', 9000),
+        Lancamento(
+            id: 'v',
+            tipo: TipoLancamento.saida,
+            descricao: 'Atrasada',
+            valor: 700,
+            dia: '2026-12-20',
+            contaId: 'c',
+            pago: false),
+      ]);
+    final x = Caixa(f, hoje);
+    List<Object> numeros(ResumoMes r) => [
+          r.mes, r.anterior, r.entradas, r.saidas, r.atrasado, r.fim, //
+          r.movimentos.length, r.atrasados.length,
+        ];
+    final l = x.resumos(jan - 2, jan + 10);
+    expect(l.length, 13);
+    for (final r in l) {
+      expect(numeros(r), numeros(x.resumo(r.mes)), reason: nomeDoMes(r.mes));
+    }
+  });
+
+  test('dívidas juntam empréstimos e compras parceladas', () {
+    final f = base()
+      ..fixas.addAll([
+        aluguel(), // não é dívida
+        Fixa(
+            id: 'e',
+            entrada: false,
+            descricao: 'Empréstimo',
+            valor: 50000,
+            diaDoMes: 10,
+            contaId: 'c',
+            inicio: jan,
+            totalParcelas: 10,
+            jaPagas: 6,
+            fim: jan + 3,
+            pagos: {jan: const Pagamento('2027-01-10', 50000, 'c')}),
+      ])
+      ..lancamentos.addAll([
+        compra('2027-01-10', 30000, parcelas: 3),
+        compra('2027-01-11', 5000), // à vista
+      ]);
+    final l = Caixa(f, hoje).dividas();
+    expect([for (final d in l) (d.nome, d.faltam, d.total, d.fim)], [
+      ('Empréstimo', 3, 150000, jan + 3),
+      ('Compra', 3, 30000, jan + 3),
+    ]);
+  });
+
+  test('quanto dá para gastar por dia', () {
+    final f = base();
+    final x = Caixa(f, hoje);
+    // Sobram 17 dias, contando hoje: 150000 / 17.
+    expect(x.porDia(x.resumo(jan)), 8823);
+    f.contas.first.saldoInicial = -90000;
+    expect(x.porDia(x.resumo(jan)), 0);
+  });
+
+  test('objetivo: quanto guardar por mês', () {
+    final f = base();
+    final x = Caixa(f, hoje);
+    final moto =
+        Objetivo(id: 'm', nome: 'Moto', alvo: 120000, guardado: 20000);
+    expect(x.porMes(moto), isNull);
+    moto.prazo = jan + 4;
+    expect(x.porMes(moto), 20000); // 1000,00 em 5 meses
+    moto.prazo = jan - 1;
+    expect(x.porMes(moto), isNull);
+    expect(
+        x.porMes(Objetivo(id: 'x', nome: 'X', alvo: 100, prazo: jan + 2)), 34);
+    final reserva = Objetivo(
+        id: 'r', nome: 'Reserva', alvo: 80000, prazo: jan, contaId: 'p');
+    expect(x.guardado(reserva), 50000);
+    expect(x.porMes(reserva), 30000);
+    f.objetivos.add(reserva);
+    expect(x.contaEmUso('p'), isTrue);
+  });
+
+  test('limites, objetivos, categorias e nota sobrevivem ao salvar', () {
+    final f = base()
+      ..limites['Mercado'] = 60000
+      ..categorias.add('Moto')
+      ..objetivos.add(Objetivo(
+          id: 'o', nome: 'Viagem', alvo: 300000, prazo: jan + 6, guardado: 10))
+      ..lancamentos.add(compra('2027-01-10', 30000, parcelas: 3)
+        ..nota = 'presente'
+        ..antecipa = jan + 1
+        ..desconto = 100);
+    final t = jsonEncode(f.toJson());
+    final v = DadosFinanceiros.fromJson(
+        Map<String, dynamic>.from(jsonDecode(t) as Map));
+    expect(jsonEncode(v.toJson()), t);
+    expect(v.limites, {'Mercado': 60000});
+    expect(v.categorias, ['Moto']);
+    expect(v.objetivos.single.prazo, jan + 6);
+    final l = v.lancamentos.single;
+    expect([l.nota, l.antecipa, l.desconto], ['presente', jan + 1, 100]);
   });
 }

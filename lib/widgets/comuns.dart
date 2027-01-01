@@ -131,18 +131,18 @@ Future<bool> confirmar(BuildContext context, String titulo, String texto,
   return r ?? false;
 }
 
+const nomesTreino = {
+  TipoTreino.calistenia: 'Calistenia',
+  TipoTreino.academia: 'Academia',
+  TipoTreino.corrida: 'Corrida',
+  TipoTreino.recuperacao: 'Mobilidade',
+};
+
 /// Tabela de dias e treinos. Cada dia aceita mais de um treino.
 class EditorPlano extends StatelessWidget {
   final Map<int, Set<TipoTreino>> plano;
   final VoidCallback aoMudar;
   const EditorPlano({super.key, required this.plano, required this.aoMudar});
-
-  static const _nomes = {
-    TipoTreino.calistenia: 'Calistenia',
-    TipoTreino.academia: 'Academia',
-    TipoTreino.corrida: 'Corrida',
-    TipoTreino.recuperacao: 'Mobilidade',
-  };
 
   void _trocar(int dia, TipoTreino t) {
     final s = plano.putIfAbsent(dia, () => <TipoTreino>{});
@@ -158,7 +158,7 @@ class EditorPlano extends StatelessWidget {
         Row(
           children: [
             const SizedBox(width: 48),
-            for (final n in _nomes.values)
+            for (final n in nomesTreino.values)
               Expanded(
                 child: Text(n,
                     textAlign: TextAlign.center,
@@ -177,7 +177,7 @@ class EditorPlano extends StatelessWidget {
                 Expanded(
                   child: Center(
                     child: IconButton.filled(
-                      tooltip: '${nomesDia[d - 1]}: ${_nomes[tipo]}',
+                      tooltip: '${nomesDia[d - 1]}: ${nomesTreino[tipo]}',
                       isSelected: plano[d]?.contains(tipo) ?? false,
                       onPressed: () => _trocar(d, tipo),
                       icon: Icon(iconeTreino(tipo)),

@@ -9,10 +9,14 @@ import 'package:aprumo/armazem.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
+import 'package:aprumo/telas/configuracoes.dart';
 import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_formularios.dart';
+import 'package:aprumo/telas/financas_planejar.dart';
+import 'package:aprumo/telas/habitos.dart';
 import 'package:aprumo/telas/treino_guiado.dart';
 import 'package:aprumo/telas/trilha.dart';
+import 'package:aprumo/widgets/boneco.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _fontes() async {
@@ -86,7 +90,17 @@ Future<Armazem> _exemplo() async {
     }
     a.dados.pesos.add(Peso(chaveDia(dia), 70 - (40 - i) / 14));
   }
-  a.dados.diario[chaveDia(hoje)] = Diario(sono: 3, copos: 5);
+  for (var i = 1; i <= 12; i++) {
+    final s = const [3, 2, 1, 3][i % 4];
+    a.dados.diario[chaveDia(maisDias(hoje, -i))] = Diario(
+        sono: s,
+        sonoMin: const [450, 390, 330, 480][i % 4],
+        motivos: [s == 3 ? 'Dormi cedo' : 'Celular na cama'],
+        nota: i == 2 ? 'Fiquei vendo vídeo até tarde.' : '',
+        goles: [500, 500, 300, if (i.isEven) 750, if (i % 3 == 0) 800]);
+  }
+  a.dados.diario[chaveDia(hoje)] = Diario(
+      sono: 3, sonoMin: 450, motivos: ['Dormi cedo'], goles: [500, 300, 500]);
   for (final i in [30, 1]) {
     a.dados.medidas.add(Medida(
         chaveDia(maisDias(hoje, -i)), {'Cintura': 80 + i / 15, 'Braço': 30}));
@@ -135,6 +149,20 @@ Future<Armazem> _exemplo() async {
         valor: 18750, dia: chaveDia(hoje), contaId: 'c',
         categoria: 'Mercado'),
   ]);
+  f.lancamentos.addAll([
+    Lancamento(id: 'l3', tipo: TipoLancamento.saida, descricao: 'Almoço',
+        valor: 3250, dia: chaveDia(hoje), cartaoId: 'k',
+        categoria: 'Comida fora', nota: 'Com o pessoal do trabalho'),
+    Lancamento(id: 'l4', tipo: TipoLancamento.saida, descricao: 'Mercado',
+        valor: 24000, dia: chaveDia(maisDias(hoje, -33)), contaId: 'c',
+        categoria: 'Mercado'),
+  ]);
+  f.limites.addAll({'Mercado': 20000, 'Moradia': 150000, 'Lazer': 15000});
+  f.objetivos.addAll([
+    Objetivo(id: 'o1', nome: 'Reserva de emergência', alvo: 600000,
+        contaId: 'p', prazo: n + 11),
+    Objetivo(id: 'o2', nome: 'Moto', alvo: 1500000, guardado: 90000),
+  ]);
   await a.salvar();
   return a;
 }
@@ -167,6 +195,12 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  Future<void> guia(WidgetTester t, String n) async {
+    await t.tap(
+        find.descendant(of: find.byType(TabBar), matching: find.text(n)));
+    await t.pumpAndSettle();
+  }
+
   Future<void> ir(WidgetTester t, Widget w) async {
     t.state<NavigatorState>(find.byType(Navigator).first).push(
         MaterialPageRoute<void>(builder: (_) => w));
@@ -196,11 +230,28 @@ void main() {
     await t.tap(find.text('Metas'));
     await t.pumpAndSettle();
     await foto(t, '07_metas');
+    await t.tap(find.text('Calendário'));
+    await t.pumpAndSettle();
+    await foto(t, '07b_calendario');
   });
   testWidgets('finanças', (t) async {
     await abrir(t, altura: 2300);
     await aba(t, 'Finanças');
     await foto(t, '08_financas');
+    await t.tap(find.text('Lançar'));
+    await t.pumpAndSettle();
+    await foto(t, '08b_gasto_rapido');
+    await t.tapAt(const Offset(200, 60));
+    await t.pumpAndSettle();
+    for (final (n, f) in [
+      ('Extrato', '08c_extrato'),
+      ('Contas', '08d_contas'),
+      ('Planejar', '08e_planejar'),
+    ]) {
+      await guia(t, n);
+      await foto(t, f);
+    }
+    await guia(t, 'Resumo');
     await t.tap(find.byTooltip('Próximo mês'));
     await t.pumpAndSettle();
     await foto(t, '09_financas_mes_seguinte');
@@ -218,6 +269,15 @@ void main() {
     await foto(t, '13_fixas');
     await ir(t, FormCartao(armazem: a));
     await foto(t, '14_cartao');
+    await ir(t, TelaAno(armazem: a));
+    await foto(t, '14b_ano');
+    await ir(t, TelaDividas(armazem: a));
+    await foto(t, '14c_dividas');
+    await ir(
+        t,
+        TelaCategoria(
+            armazem: a, categoria: 'Mercado', mes: mesDe(DateTime.now())));
+    await foto(t, '14d_categoria');
   });
   testWidgets('treino guiado e trilha', (t) async {
     await abrir(t, altura: 1000);
@@ -228,10 +288,72 @@ void main() {
         TelaTreinoGuiado(
             armazem: a,
             treino: a.motor.montar(TipoTreino.academia, DateTime.now())));
+    await foto(t, '16a_contagem');
+    await t.tap(find.text('Começar agora'));
+    await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.text('Pular'));
     await t.pump(const Duration(milliseconds: 300));
     await foto(t, '16_guiado');
+    await t.tap(find.text('Série feita'));
+    await t.pump(const Duration(milliseconds: 300));
+    await foto(t, '16b_descanso');
     await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 1)); // a voz termina
+  });
+  testWidgets('sono, água e configurações', (t) async {
+    await abrir(t, altura: 1300);
+    for (final (w, f) in [
+      (TelaConfiguracoes(armazem: a) as Widget, '17b_configuracoes'),
+      (TelaPersonagem(armazem: a), '17c_personagem'),
+      (TelaPlano(armazem: a), '17d_plano'),
+      (TelaVoz(armazem: a), '17e_voz'),
+      (TelaSono(armazem: a), '20_sono'),
+      (TelaAgua(armazem: a), '21_agua'),
+    ]) {
+      await ir(t, w);
+      await foto(t, f);
+    }
+  });
+  testWidgets('questionário', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    a = await Armazem.abrir();
+    await abrir(t, altura: 900);
+    await foto(t, '00_questionario');
+  });
+  testWidgets('bonecos', (t) async {
+    t.view.devicePixelRatio = 1.5;
+    t.view.physicalSize = const Size(1000 * 1.5, 640 * 1.5);
+    addTearDown(t.view.reset);
+    const anims = [
+      'agachamento', 'flexao', 'correr', 'barra', 'prancha', 'supino', //
+      'desenvolvimento', 'ponte', 'afundo', 'remada', 'polichinelo', 'puxada',
+    ];
+    for (final b in Brightness.values) {
+      await t.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: criarTema(b, 'pista'),
+        home: Scaffold(
+          body: Wrap(
+            children: [
+              for (final (i, x) in anims.indexed)
+                for (final f in [false, true])
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: SizedBox(
+                        width: 150,
+                        child: Boneco(x,
+                            parado: true,
+                            visual: Visual(
+                                feminino: f, pele: i % 5, cabelo: i % 5))),
+                  ),
+            ],
+          ),
+        ),
+      ));
+      await t.pumpAndSettle();
+      await foto(
+          t, b == Brightness.light ? '22_bonecos' : '22b_bonecos_escuro');
+    }
   });
   testWidgets('perfil e escuro', (t) async {
     await abrir(t, altura: 2600);

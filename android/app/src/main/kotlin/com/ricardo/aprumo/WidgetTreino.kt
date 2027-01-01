@@ -40,6 +40,7 @@ class WidgetTreino : AppWidgetProvider() {
             if (partes.isEmpty()) partes.add("Toque para abrir")
             v.setTextViewText(R.id.detalhe, partes.joinToString("  |  "))
             v.setOnClickPendingIntent(R.id.raiz, Agenda.abrirApp(c))
+            v.setOnClickPendingIntent(R.id.gasto, Agenda.abrirApp(c, "gasto"))
             return v
         }
     }

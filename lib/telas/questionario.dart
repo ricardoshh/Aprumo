@@ -45,6 +45,7 @@ class _TelaQuestionarioState extends State<TelaQuestionario> {
     6: {TipoTreino.calistenia},
     7: {},
   };
+  bool _feminino = false;
   int _minutos = 45;
   final _teste = ValoresTeste();
 
@@ -120,6 +121,7 @@ class _TelaQuestionarioState extends State<TelaQuestionario> {
         alertaMedico: _saude.isNotEmpty,
         plano: _plano,
         minutos: _minutos,
+        feminino: _feminino,
         criadoEm: chaveDia(hoje),
       ),
       lerNumero(_peso.text)!,
@@ -134,7 +136,9 @@ class _TelaQuestionarioState extends State<TelaQuestionario> {
     switch (_passo) {
       case 0:
         return [
-          const SizedBox(height: 170, child: Boneco('correr')),
+          SizedBox(
+              height: 190,
+              child: Boneco('correr', visual: Visual(feminino: _feminino))),
           const SizedBox(height: 16),
           Text('Vamos montar seu ponto de partida', style: t.headlineMedium),
           const SizedBox(height: 8),
@@ -142,7 +146,14 @@ class _TelaQuestionarioState extends State<TelaQuestionario> {
               'São 5 etapas. Tudo fica salvo só neste aparelho, e você pode '
               'mudar depois.',
               style: t.bodyLarge),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
+          Text('Seu personagem', style: t.titleMedium),
+          const SizedBox(height: 4),
+          EscolhaUnica<bool>(
+              opcoes: const {false: 'Masculino', true: 'Feminino'},
+              valor: _feminino,
+              aoMudar: (v) => setState(() => _feminino = v)),
+          const SizedBox(height: 20),
           TextField(
             controller: _nome,
             textCapitalization: TextCapitalization.words,

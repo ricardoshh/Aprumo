@@ -2,13 +2,21 @@ package com.ricardo.aprumo
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -19,6 +27,18 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var permissao: MethodChannel.Result? = null
     private var arquivo: MethodChannel.Result? = null
+    private var credencial: MethodChannel.Result? = null
+    private var destino: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) destino = intent?.getStringExtra("ir")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("ir")?.let { destino = it }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -67,6 +87,8 @@ class MainActivity : FlutterActivity() {
             }
             // Fora do backup do Google: as fotos não saem do aparelho.
             "pastaFotos" -> r.success(File(noBackupFilesDir, "fotos").apply { mkdirs() }.path)
+            // "ok", "permissao", "aproximada" ou "desligado".
+            "gpsSituacao" -> r.success(GpsServico.situacao(this))
             "gpsPermissao" ->
                 if (GpsServico.permitido(this)) r.success(true)
                 else pedir(
@@ -81,6 +103,27 @@ class MainActivity : FlutterActivity() {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
                 r.success(null)
             }
+            "gpsZerar" -> {
+                GpsServico.zerar(comSinal = true)
+                r.success(null)
+            }
+            "ajustesGps" -> {
+                startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                r.success(null)
+            }
+            "ajustesApp" -> {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                )
+                r.success(null)
+            }
+            "musica" -> {
+                Musica.baixar(this, c.argument<Boolean>("baixar") ?: false)
+                r.success(null)
+            }
             "gpsPausar" -> {
                 GpsServico.pausar(c.argument<Boolean>("pausado") ?: false)
                 r.success(null)
@@ -90,6 +133,28 @@ class MainActivity : FlutterActivity() {
                 val e = GpsServico.estado()
                 stopService(Intent(this, GpsServico::class.java))
                 r.success(e)
+            }
+            "destino" -> {
+                r.success(destino)
+                destino = null
+            }
+            "autenticar" -> autenticar(r)
+            "esconderRecentes" -> {
+                if (Build.VERSION.SDK_INT >= 33)
+                    setRecentsScreenshotEnabled(!(c.argument<Boolean>("ligado") ?: false))
+                r.success(null)
+            }
+            "senhaBackup" -> {
+                val s = c.argument<String>("senha")
+                val p = applicationContext
+                Thread {
+                    val ok = try { Cofre.definir(p, s); true } catch (e: Exception) { false }
+                    runOnUiThread { r.success(ok) }
+                }.start()
+            }
+            "backupTemSenha" -> r.success(Cofre.ativo(this))
+            "decifrar" -> segundoPlano(r) {
+                Cofre.decifrar(c.argument<String>("texto") ?: "", c.argument<String>("senha") ?: "")
             }
             "versao" -> r.success(Atualizador.instalada(this))
             "podeInstalar" -> r.success(Atualizador.podeInstalar(this))
@@ -113,6 +178,45 @@ class MainActivity : FlutterActivity() {
             }
             else -> r.notImplemented()
         }
+    }
+
+    /** Usa a digital, o rosto ou a senha que a pessoa já tem no celular. */
+    private fun autenticar(r: MethodChannel.Result) {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (!km.isDeviceSecure) {
+            r.success("sem")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            BiometricPrompt.Builder(this)
+                .setTitle("Aprumo")
+                .setSubtitle("Desbloqueie para ver seus dados")
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                .build()
+                .authenticate(CancellationSignal(), mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(x: BiometricPrompt.AuthenticationResult?) {
+                            r.success("ok")
+                        }
+
+                        override fun onAuthenticationError(codigo: Int, msg: CharSequence?) {
+                            r.success("falhou")
+                        }
+                    })
+            return
+        }
+        @Suppress("DEPRECATION")
+        val i = km.createConfirmDeviceCredentialIntent("Aprumo", "Desbloqueie para ver seus dados")
+        if (i == null) {
+            r.success("sem")
+            return
+        }
+        credencial?.success("falhou")
+        credencial = r
+        startActivityForResult(i, 72)
     }
 
     private fun segundoPlano(r: MethodChannel.Result, f: (Context) -> String?) {
@@ -147,6 +251,11 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 72) {
+            credencial?.success(if (resultCode == Activity.RESULT_OK) "ok" else "falhou")
+            credencial = null
+            return
+        }
         if (requestCode != 71) return
         val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         val texto = try {
@@ -161,13 +270,45 @@ class MainActivity : FlutterActivity() {
     }
 }
 
+/** Abaixa a música de outros apps enquanto a voz fala. Ela não para. */
+object Musica {
+    private var pedido: AudioFocusRequest? = null
+
+    fun baixar(c: Context, sim: Boolean) {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT < 26) {
+            @Suppress("DEPRECATION")
+            if (sim) am.requestAudioFocus(
+                null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            ) else am.abandonAudioFocus(null)
+            return
+        }
+        if (!sim) {
+            pedido?.let { am.abandonAudioFocusRequest(it) }
+            pedido = null
+            return
+        }
+        if (pedido != null) return
+        val p = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .build()
+        pedido = p
+        am.requestAudioFocus(p)
+    }
+}
+
 /** Um arquivo em Downloads/Aprumo, sempre regravado. Sobrevive à desinstalação. */
 object Backup {
     private const val NOME = "Aprumo-backup.json"
 
     @Synchronized
     fun gravar(c: Context, texto: String): String? {
-        val bytes = texto.toByteArray(Charsets.UTF_8)
+        val bytes = Cofre.cifrar(c, texto).toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT < 29) {
             val f = File(c.getExternalFilesDir(null), NOME)
             f.writeBytes(bytes)

@@ -1,7 +1,7 @@
 name: aprumo
-description: "Gestão da vida, offline. Módulo 1: corrida e calistenia."
+description: "Gestão da vida, offline: treinos, sono, água, tarefas e finanças."
 publish_to: 'none'
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: '>=3.6.0 <4.0.0'

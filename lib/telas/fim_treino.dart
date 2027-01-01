@@ -85,6 +85,7 @@ class _TelaFimTreinoState extends State<TelaFimTreino> {
           parciais: widget.percurso?.parciais ?? const [],
           pontos: widget.percurso?.pontos ?? ''),
     );
+    await widget.armazem.limparAndamento();
     if (!mounted) return;
     setState(() => _res = n);
   }
@@ -105,7 +106,9 @@ class _TelaFimTreinoState extends State<TelaFimTreino> {
         ],
       ),
     );
-    if (ok == true && mounted) Navigator.of(context).pop();
+    if (ok != true) return;
+    await widget.armazem.limparAndamento();
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override

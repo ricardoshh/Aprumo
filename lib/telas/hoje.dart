@@ -11,7 +11,10 @@ import '../recompensas.dart';
 import '../widgets/boneco.dart';
 import '../widgets/comuns.dart';
 import 'dialogos.dart';
+import 'fim_treino.dart';
 import 'financas_formularios.dart';
+import 'habitos.dart';
+import 'preparo_gps.dart';
 import 'tarefas.dart';
 import 'treino_guiado.dart';
 import 'trilha.dart';
@@ -22,7 +25,17 @@ class TelaHoje extends StatelessWidget {
 
   Future<void> _abrir(BuildContext context, Treino t) async {
     final nav = Navigator.of(context);
-    final msg = ScaffoldMessenger.of(context);
+    if (armazem.andamento != null) {
+      if (!await confirmar(
+          context,
+          'Começar outro treino?',
+          'O treino interrompido será descartado.',
+          'Começar')) {
+        return;
+      }
+      await armazem.limparAndamento();
+      if (!context.mounted) return;
+    }
     var gps = false;
     if (Nativo.ligado && (t.chave == 'corrida' || t.chave == 'caminhada')) {
       final r = await showModalBottomSheet<bool>(
@@ -55,10 +68,11 @@ class TelaHoje extends StatelessWidget {
         ),
       );
       if (r == null) return;
-      gps = r && await Nativo.gpsPermissao();
-      if (r && !gps) {
-        msg.showSnackBar(const SnackBar(
-            content: Text('Sem permissão de localização, sigo sem GPS.')));
+      if (r) {
+        if (!context.mounted) return;
+        final ok = await prepararGps(context);
+        if (ok == null) return;
+        gps = ok;
       }
     }
     nav.push(MaterialPageRoute<void>(
@@ -79,36 +93,55 @@ class TelaHoje extends StatelessWidget {
     final feitos = m.feitosEm(hoje);
     final faltam = previstos.where((x) => !feitos.contains(x)).toList();
     final sugestoes = m.sugestoes(hoje);
-    final tarefas = [...m.atrasadas(hoje), ...m.tarefasDo(hoje)];
+    final k = chaveDia(hoje);
+    final todas = [...m.atrasadas(hoje), ...m.tarefasDo(hoje)];
+    final pendentes = todas.where((x) => !x.feitas.contains(k)).toList();
+    final prontas = todas.where((x) => x.feitas.contains(k)).toList();
     final vencer = Caixa(armazem.dados.financas, hoje).aVencer(3);
+    final parado = armazem.andamento;
+    final treinosFeitos = previstos.where(feitos.contains).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        Text('${_saudacao(hoje.hour)}, ${armazem.perfil!.nome}',
-            style: t.headlineMedium),
-        const SizedBox(height: 16),
-        CartaoNivel(
-          motor: m,
-          aoTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => TelaTrilha(armazem: armazem))),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                  '${_saudacao(hoje.hour)}, '
+                  '${armazem.perfil!.nome.split(' ').first}',
+                  style: t.headlineMedium),
+            ),
+            _PilulaNivel(
+              motor: m,
+              aoTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => TelaTrilha(armazem: armazem))),
+            ),
+          ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         _Semana(motor: m, hoje: hoje),
         const SizedBox(height: 16),
-        _CartaoDiario(armazem: armazem),
-        const SizedBox(height: 16),
-        for (final tipo in previstos.where(feitos.contains))
+        if (parado != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _Concluido(treino: m.montar(tipo, hoje)),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _Interrompido(
+              andamento: parado,
+              aoContinuar: () => _continuar(context, parado),
+              aoDescartar: () async {
+                if (await confirmar(context, 'Descartar o treino?',
+                    'O que você já fez nele será perdido.', 'Descartar')) {
+                  await armazem.limparAndamento();
+                }
+              },
+            ),
           ),
         for (final tipo in faltam)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: CartaoTreino(
               treino: m.montar(tipo, hoje),
-              destaque: tipo == faltam.first,
+              destaque: parado == null && tipo == faltam.first,
               aoAjustar: () => _ajustar(context),
               aoComecar: (x) => _abrir(context, x),
             ),
@@ -122,24 +155,9 @@ class TelaHoje extends StatelessWidget {
         else if (faltam.isEmpty)
           const _Aviso(
             anim: 'polichinelo',
-            titulo: 'Tudo feito por hoje',
+            titulo: 'Treino do dia feito',
             texto: 'Agora é comer bem e dormir.',
           ),
-        const SizedBox(height: 12),
-        Text('Treino extra', style: t.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final tipo in TipoTreino.values)
-              if (!faltam.contains(tipo))
-                ActionChip(
-                  avatar: Icon(iconeTreino(tipo), size: 18),
-                  label: Text(m.montar(tipo, hoje).titulo),
-                  onPressed: () => _previa(context, m.montar(tipo, hoje)),
-                ),
-          ],
-        ),
         if (vencer.isNotEmpty) ...[
           const TituloSecao('Contas a pagar'),
           for (final x in vencer)
@@ -147,7 +165,7 @@ class TelaHoje extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.receipt_long_outlined),
               title: Text(x.descricao),
-              subtitle: Text(x.dia.compareTo(chaveDia(hoje)) < 0
+              subtitle: Text(x.dia.compareTo(k) < 0
                   ? 'Atrasada desde ${diaCurto(x.dia)}'
                   : 'Vence ${diaFalado(x.dia).toLowerCase()}'),
               trailing: Text(armazem.dados.financas.ocultar
@@ -158,7 +176,7 @@ class TelaHoje extends StatelessWidget {
         ],
         Row(
           children: [
-            const Expanded(child: TituloSecao('Tarefas de hoje')),
+            const Expanded(child: TituloSecao('Tarefas')),
             Padding(
               padding: const EdgeInsets.only(top: 18),
               child: IconButton(
@@ -168,46 +186,111 @@ class TelaHoje extends StatelessWidget {
             ),
           ],
         ),
-        if (tarefas.isEmpty) Text('Nada marcado.', style: t.bodyLarge),
-        for (final x in tarefas)
+        if (pendentes.isEmpty)
+          Text(prontas.isEmpty ? 'Nada marcado para hoje.' : 'Tudo resolvido.',
+              style: t.bodyLarge),
+        for (final x in pendentes)
           LinhaTarefa(
               armazem: armazem, tarefa: x, mostrarDia: x.atrasada(hoje)),
-        if (m.pesagemPendente(hoje) || m.avaliacaoPendente(hoje)) ...[
-          const TituloSecao('Atualize seus números'),
-          if (m.pesagemPendente(hoje))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.monitor_weight_outlined),
-              title: const Text('Registrar o peso da semana'),
-              trailing: const Text('+10'),
-              onTap: () => pedirPeso(context, armazem),
-            ),
-          if (m.avaliacaoPendente(hoje))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.speed),
-              title: const Text('Refazer o teste do mês'),
-              trailing: const Text('+50'),
-              onTap: () => abrirTeste(context, armazem),
-            ),
-        ],
+        if (m.pesagemPendente(hoje))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.monitor_weight_outlined),
+            title: const Text('Registrar o peso da semana'),
+            trailing: const Text('+10'),
+            onTap: () => pedirPeso(context, armazem),
+          ),
+        if (m.avaliacaoPendente(hoje))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.speed),
+            title: const Text('Refazer o teste do mês'),
+            trailing: const Text('+50'),
+            onTap: () => abrirTeste(context, armazem),
+          ),
+        const SizedBox(height: 16),
+        CartaoSono(armazem: armazem),
+        const SizedBox(height: 12),
+        CartaoAgua(armazem: armazem),
         if (sugestoes.isNotEmpty) ...[
           const TituloSecao('Sua direção'),
-          for (final s in sugestoes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          _direcao(sugestoes.first, t, cores),
+          if (sugestoes.length > 1)
+            _Dobra(
+              titulo: 'Ver mais ${sugestoes.length - 1}',
+              filhos: [
+                for (final s in sugestoes.skip(1)) _direcao(s, t, cores),
+              ],
+            ),
+        ],
+        const SizedBox(height: 8),
+        if (treinosFeitos.isNotEmpty || prontas.isNotEmpty)
+          _Dobra(
+            titulo: 'Feito hoje: ${treinosFeitos.length + prontas.length}',
+            filhos: [
+              for (final tipo in treinosFeitos)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.check_circle, color: cores.primary),
+                  title: Text(nomesTreino[tipo]!),
+                ),
+              for (final x in prontas) LinhaTarefa(armazem: armazem, tarefa: x),
+            ],
+          ),
+        _Dobra(
+          titulo: 'Fazer um treino extra',
+          filhos: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 8,
                 children: [
-                  Icon(Icons.explore_outlined, size: 22, color: cores.primary),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(s, style: t.bodyLarge)),
+                  for (final tipo in TipoTreino.values)
+                    if (!faltam.contains(tipo))
+                      ActionChip(
+                        avatar: Icon(iconeTreino(tipo), size: 18),
+                        label: Text(nomesTreino[tipo]!),
+                        onPressed: () => _previa(context, m.montar(tipo, hoje)),
+                      ),
                 ],
               ),
             ),
-        ],
+          ],
+        ),
       ],
     );
+  }
+
+  Widget _direcao(String s, TextTheme t, ColorScheme cores) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.explore_outlined, size: 22, color: cores.primary),
+            const SizedBox(width: 12),
+            Expanded(child: Text(s, style: t.bodyLarge)),
+          ],
+        ),
+      );
+
+  Future<void> _continuar(BuildContext context, Andamento x) async {
+    final nav = Navigator.of(context);
+    if (x.fim) {
+      nav.push(MaterialPageRoute<void>(
+          builder: (_) => TelaFimTreino(
+              armazem: armazem,
+              treino: x.treino,
+              feitos: x.feitos,
+              cargas: x.cargas,
+              percurso: x.percurso,
+              minutos: (x.segundos / 60).ceil().clamp(1, 600))));
+      return;
+    }
+    final gps = x.gps ? await prepararGps(context) : false;
+    if (gps == null) return;
+    nav.push(MaterialPageRoute<void>(
+        builder: (_) => TelaTreinoGuiado(
+            armazem: armazem, treino: x.treino, gps: gps, retomar: x)));
   }
 
   void _ajustar(BuildContext context) {
@@ -290,101 +373,13 @@ class TelaHoje extends StatelessWidget {
           child: CartaoTreino(
             treino: treino,
             destaque: true,
+            aberto: true,
             aoComecar: (x) {
               Navigator.of(c).pop();
               _abrir(context, x);
             },
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Sono e água em dois toques.
-class _CartaoDiario extends StatelessWidget {
-  final Armazem armazem;
-  const _CartaoDiario({required this.armazem});
-
-  @override
-  Widget build(BuildContext context) {
-    final cores = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
-    final d = armazem.dados.diario[chaveDia(DateTime.now())];
-    final copos = d?.copos ?? 0;
-    final meta = armazem.perfil!.metaCopos;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-          color: cores.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(28)),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text('Como dormiu?', style: t.titleMedium)),
-              for (final e in const {
-                1: (Icons.sentiment_dissatisfied_outlined, 'Mal'),
-                2: (Icons.sentiment_neutral_outlined, 'Mais ou menos'),
-                3: (Icons.sentiment_satisfied_outlined, 'Bem'),
-              }.entries)
-                IconButton.filled(
-                  tooltip: e.value.$2,
-                  isSelected: d?.sono == e.key,
-                  onPressed: () {
-                    final h = armazem.diarioHoje;
-                    h.sono = h.sono == e.key ? 0 : e.key;
-                    armazem.salvar();
-                  },
-                  icon: Icon(e.value.$1),
-                ),
-            ],
-          ),
-          if (d?.sono == 1)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Aliviei o treino de hoje.', style: t.bodyMedium),
-            ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Água: $copos de $meta copos', style: t.titleMedium),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                          minHeight: 10,
-                          value: (copos / meta).clamp(0.0, 1.0)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              IconButton(
-                tooltip: 'Tirar um copo',
-                onPressed: copos > 0
-                    ? () {
-                        armazem.diarioHoje.copos--;
-                        armazem.salvar();
-                      }
-                    : null,
-                icon: const Icon(Icons.remove),
-              ),
-              IconButton.filled(
-                tooltip: 'Mais um copo',
-                onPressed: () {
-                  armazem.diarioHoje.copos++;
-                  armazem.salvar();
-                },
-                icon: const Icon(Icons.water_drop_outlined),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -496,19 +491,101 @@ class SeloNivel extends StatelessWidget {
   }
 }
 
-class _Concluido extends StatelessWidget {
-  final Treino treino;
-  const _Concluido({required this.treino});
+/// Nível em poucas letras, no canto. O cartão completo fica na trilha.
+class _PilulaNivel extends StatelessWidget {
+  final Motor motor;
+  final VoidCallback aoTocar;
+  const _PilulaNivel({required this.motor, required this.aoTocar});
 
   @override
   Widget build(BuildContext context) {
     final cores = Theme.of(context).colorScheme;
-    return ListTile(
-      tileColor: cores.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      leading: Icon(Icons.check_circle, color: cores.primary),
-      title: Text(treino.titulo),
-      subtitle: const Text('Feito hoje'),
+    return Semantics(
+      button: true,
+      label: 'Nível ${motor.nivel}, ver recompensas',
+      child: InkWell(
+        onTap: aoTocar,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox.expand(
+                child: CircularProgressIndicator(
+                  value: motor.progressoNivel,
+                  strokeWidth: 5,
+                  strokeCap: StrokeCap.round,
+                  color: cores.tertiary,
+                  backgroundColor: cores.surfaceContainerHighest,
+                ),
+              ),
+              ExcludeSemantics(
+                  child: SeloNivel(motor.nivel, tamanho: 40, aceso: true)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Conteúdo recolhido, para a tela mostrar primeiro o que falta fazer.
+class _Dobra extends StatelessWidget {
+  final String titulo;
+  final List<Widget> filhos;
+  const _Dobra({required this.titulo, required this.filhos});
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        shape: const Border(),
+        title: Text(titulo, style: Theme.of(context).textTheme.titleMedium),
+        children: filhos,
+      );
+}
+
+class _Interrompido extends StatelessWidget {
+  final Andamento andamento;
+  final VoidCallback aoContinuar;
+  final VoidCallback aoDescartar;
+  const _Interrompido(
+      {required this.andamento,
+      required this.aoContinuar,
+      required this.aoDescartar});
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final x = andamento;
+    final cor = cores.onPrimaryContainer;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+          color: cores.primaryContainer,
+          borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(x.fim ? 'Falta salvar seu treino' : 'Treino interrompido',
+              style: t.headlineSmall?.copyWith(color: cor)),
+          Text(
+              '${x.treino.titulo}, ${diaFalado(x.dia).toLowerCase()}. '
+              '${x.fim ? 'Diga como foi para contar no histórico.' : 'Parou em ${x.treino.passos[x.passo].titulo.toLowerCase()}.'}',
+              style: t.bodyLarge?.copyWith(color: cor)),
+          const SizedBox(height: 16),
+          FilledButton(
+              onPressed: aoContinuar,
+              child: Text(x.fim ? 'Salvar treino' : 'Continuar')),
+          TextButton(
+              style: TextButton.styleFrom(foregroundColor: cor),
+              onPressed: aoDescartar,
+              child: const Text('Descartar')),
+        ],
+      ),
     );
   }
 }
@@ -632,20 +709,35 @@ class _Semana extends StatelessWidget {
   }
 }
 
-class CartaoTreino extends StatelessWidget {
+class CartaoTreino extends StatefulWidget {
   final Treino treino;
   final bool destaque;
   final void Function(Treino) aoComecar;
   final VoidCallback? aoAjustar;
+
+  /// Já mostra a lista de exercícios.
+  final bool aberto;
   const CartaoTreino(
       {super.key,
       required this.treino,
       required this.destaque,
       required this.aoComecar,
-      this.aoAjustar});
+      this.aoAjustar,
+      this.aberto = false});
+
+  @override
+  State<CartaoTreino> createState() => _CartaoTreinoState();
+}
+
+class _CartaoTreinoState extends State<CartaoTreino> {
+  late bool _aberto = widget.aberto;
 
   @override
   Widget build(BuildContext context) {
+    final treino = widget.treino;
+    final destaque = widget.destaque;
+    final aoComecar = widget.aoComecar;
+    final aoAjustar = widget.aoAjustar;
     final cores = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final fundo = destaque ? cores.primaryContainer : cores.surfaceContainerHigh;
@@ -695,8 +787,21 @@ class CartaoTreino extends StatelessWidget {
                       cor: destaque ? corDestaque : cores.primary)),
             ],
           ),
-          if (series.isNotEmpty) const SizedBox(height: 12),
-          for (final e in exemplo.entries)
+          if (series.isNotEmpty && !widget.aberto)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                    foregroundColor: cor, padding: EdgeInsets.zero),
+                onPressed: () => setState(() => _aberto = !_aberto),
+                icon: Icon(_aberto ? Icons.expand_less : Icons.expand_more),
+                label: Text(_aberto ? 'Recolher' : 'Ver exercícios'),
+              ),
+            )
+          else
+            const SizedBox(height: 12),
+          if (_aberto)
+            for (final e in exemplo.entries)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(

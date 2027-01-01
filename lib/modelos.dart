@@ -208,8 +208,26 @@ class Perfil {
   /// Lembrete diário, em minutos desde a meia-noite.
   bool lembrete;
   int lembreteMin;
-  int metaCopos;
+
+  /// Meta de água em ml. 0 = calculada pelo peso, altura e treino do dia.
+  int metaAgua;
   bool atualizarSozinho;
+
+  /// Voz do treino, a velocidade dela e se abaixa a música ao falar.
+  bool voz;
+  double ritmoVoz;
+  bool baixarMusica;
+
+  /// Segundos de contagem antes de o treino começar.
+  int contagem;
+
+  /// Aparência do personagem.
+  bool feminino;
+  int pele;
+  int cabelo;
+
+  /// Pede a digital ou a senha do celular ao abrir.
+  bool trava;
 
   /// Dor relatada depois de um treino: região -> respeitar até este dia.
   Map<String, String> dores;
@@ -231,8 +249,16 @@ class Perfil {
     this.item = '',
     this.lembrete = false,
     this.lembreteMin = 420,
-    this.metaCopos = 8,
+    this.metaAgua = 0,
+    this.voz = true,
+    this.ritmoVoz = 0.5,
+    this.baixarMusica = true,
+    this.contagem = 5,
+    this.feminino = false,
+    this.pele = 2,
+    this.cabelo = 0,
     this.atualizarSozinho = true,
+    this.trava = false,
     Set<String>? bloqueados,
     Map<String, String>? dores,
   })  : bloqueados = bloqueados ?? {},
@@ -264,8 +290,16 @@ class Perfil {
         'item': item,
         'lembrete': lembrete,
         'lembreteMin': lembreteMin,
-        'copos': metaCopos,
+        'agua': metaAgua,
+        'voz': voz,
+        'rvoz': ritmoVoz,
+        'bmus': baixarMusica,
+        'cont': contagem,
+        'fem': feminino,
+        'pele': pele,
+        'cabelo': cabelo,
         'atualizar': atualizarSozinho,
+        'trava': trava,
         'criado': criadoEm,
         'dores': dores,
       };
@@ -307,8 +341,16 @@ class Perfil {
       item: j['item'] as String? ?? '',
       lembrete: j['lembrete'] as bool? ?? false,
       lembreteMin: (j['lembreteMin'] as num?)?.toInt() ?? 420,
-      metaCopos: (j['copos'] as num?)?.toInt() ?? 8,
+      metaAgua: (j['agua'] as num?)?.toInt() ?? 0,
+      voz: j['voz'] as bool? ?? true,
+      ritmoVoz: (j['rvoz'] as num?)?.toDouble() ?? 0.5,
+      baixarMusica: j['bmus'] as bool? ?? true,
+      contagem: (j['cont'] as num?)?.toInt() ?? 5,
+      feminino: j['fem'] as bool? ?? false,
+      pele: (j['pele'] as num?)?.toInt() ?? 2,
+      cabelo: (j['cabelo'] as num?)?.toInt() ?? 0,
       atualizarSozinho: j['atualizar'] as bool? ?? true,
+      trava: j['trava'] as bool? ?? false,
       criadoEm: j['criado'] as String,
       dores: Map<String, String>.from(j['dores'] as Map),
     );
@@ -345,6 +387,27 @@ class Passo {
 
   bool get porTempo => segundos > 0;
   int get alvo => porTempo ? segundos : reps;
+
+  Map<String, dynamic> toJson() => {
+        'tipo': tipo.name,
+        't': titulo,
+        'd': detalhe,
+        's': segundos,
+        'r': reps,
+        'id': exercicioId,
+        'kg': kg,
+        'a': anim,
+      };
+  factory Passo.fromJson(Map<String, dynamic> j) => Passo(
+        tipo: TipoPasso.values.byName(j['tipo'] as String),
+        titulo: j['t'] as String,
+        detalhe: j['d'] as String,
+        segundos: (j['s'] as num).toInt(),
+        reps: (j['r'] as num).toInt(),
+        exercicioId: j['id'] as String?,
+        kg: (j['kg'] as num).toDouble(),
+        anim: j['a'] as String,
+      );
 }
 
 class Treino {
@@ -375,6 +438,23 @@ class Treino {
     }
     return (s / 60).ceil();
   }
+
+  Map<String, dynamic> toJson() => {
+        'tipo': tipo.name,
+        't': titulo,
+        'r': resumo,
+        'c': chave,
+        'l': leve,
+        'p': passos.map((e) => e.toJson()).toList(),
+      };
+  factory Treino.fromJson(Map<String, dynamic> j) => Treino(
+        tipo: TipoTreino.values.byName(j['tipo'] as String),
+        titulo: j['t'] as String,
+        resumo: j['r'] as String,
+        chave: j['c'] as String?,
+        leve: j['l'] as bool,
+        passos: [for (final e in j['p'] as List) Passo.fromJson(_mapa(e))],
+      );
 }
 
 class ItemFeito {
@@ -415,6 +495,67 @@ class Percurso {
   /// "lat,lon;lat,lon;..." com um ponto a cada 25 metros.
   final String pontos;
   const Percurso({this.km = 0, this.parciais = const [], this.pontos = ''});
+
+  Percurso mais(Percurso o) => Percurso(
+        km: km + o.km,
+        parciais: [...parciais, ...o.parciais],
+        pontos: [pontos, o.pontos].where((e) => e.isNotEmpty).join(';'),
+      );
+}
+
+/// Treino que começou e ainda não foi salvo. Fica guardado a cada passo, para
+/// continuar se o Android fechar o app.
+class Andamento {
+  final String dia;
+  final Treino treino;
+  final List<int> feitos;
+  final List<double> cargas;
+  final int passo;
+  final int segundos;
+  final bool gps;
+  final Percurso percurso;
+
+  /// Já terminou; falta dizer como foi e salvar.
+  final bool fim;
+  const Andamento(
+      {required this.dia,
+      required this.treino,
+      required this.feitos,
+      required this.cargas,
+      required this.passo,
+      required this.segundos,
+      required this.gps,
+      this.percurso = const Percurso(),
+      this.fim = false});
+
+  Map<String, dynamic> toJson() => {
+        'dia': dia,
+        'treino': treino.toJson(),
+        'feitos': feitos,
+        'cargas': cargas,
+        'passo': passo,
+        'seg': segundos,
+        'gps': gps,
+        'km': percurso.km,
+        'parc': percurso.parciais,
+        'pts': percurso.pontos,
+        'fim': fim,
+      };
+  factory Andamento.fromJson(Map<String, dynamic> j) => Andamento(
+        dia: j['dia'] as String,
+        treino: Treino.fromJson(_mapa(j['treino'])),
+        feitos: [for (final x in j['feitos'] as List) (x as num).toInt()],
+        cargas: [for (final x in j['cargas'] as List) (x as num).toDouble()],
+        passo: (j['passo'] as num).toInt(),
+        segundos: (j['seg'] as num).toInt(),
+        gps: j['gps'] as bool,
+        percurso: Percurso(
+          km: (j['km'] as num).toDouble(),
+          parciais: [for (final x in j['parc'] as List) (x as num).toInt()],
+          pontos: j['pts'] as String,
+        ),
+        fim: j['fim'] as bool,
+      );
 }
 
 class Sessao {
@@ -489,12 +630,44 @@ class Sessao {
 class Diario {
   /// 0 = não informado, 1 = ruim, 2 = ok, 3 = bom.
   int sono;
-  int copos;
-  Diario({this.sono = 0, this.copos = 0});
 
-  Map<String, dynamic> toJson() => {'s': sono, 'c': copos};
-  factory Diario.fromJson(Map<String, dynamic> j) =>
-      Diario(sono: (j['s'] as num).toInt(), copos: (j['c'] as num).toInt());
+  /// Minutos dormidos; 0 = não informado.
+  int sonoMin;
+
+  /// O que atrapalhou ou ajudou a noite.
+  List<String> motivos;
+  String nota;
+
+  /// Cada vez que bebeu água, em ml.
+  List<int> goles;
+  Diario(
+      {this.sono = 0,
+      this.sonoMin = 0,
+      List<String>? motivos,
+      this.nota = '',
+      List<int>? goles})
+      : motivos = motivos ?? [],
+        goles = goles ?? [];
+
+  int get agua => goles.fold(0, (a, b) => a + b);
+
+  Map<String, dynamic> toJson() => {
+        's': sono,
+        if (sonoMin > 0) 'sm': sonoMin,
+        if (motivos.isNotEmpty) 'mot': motivos,
+        if (nota.isNotEmpty) 'nota': nota,
+        'ml': goles,
+      };
+  factory Diario.fromJson(Map<String, dynamic> j) => Diario(
+        sono: (j['s'] as num).toInt(),
+        sonoMin: (j['sm'] as num?)?.toInt() ?? 0,
+        motivos: List<String>.from(j['mot'] as List? ?? const []),
+        nota: j['nota'] as String? ?? '',
+        // Até a 0.3 a água era em copos; cada um conta 250 ml.
+        goles: j['ml'] == null
+            ? List.filled((j['c'] as num?)?.toInt() ?? 0, 250, growable: true)
+            : [for (final x in j['ml'] as List) (x as num).toInt()],
+      );
 }
 
 /// Medidas do corpo em centímetros, por nome.

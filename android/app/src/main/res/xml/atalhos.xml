@@ -1,0 +1,38 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="gasto"
+        android:enabled="true"
+        android:icon="@drawable/ic_gasto"
+        android:shortcutShortLabel="@string/atalho_gasto">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ricardo.aprumo"
+            android:targetClass="com.ricardo.aprumo.MainActivity">
+            <extra android:name="ir" android:value="gasto" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="tarefa"
+        android:enabled="true"
+        android:icon="@drawable/ic_tarefa"
+        android:shortcutShortLabel="@string/atalho_tarefa">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ricardo.aprumo"
+            android:targetClass="com.ricardo.aprumo.MainActivity">
+            <extra android:name="ir" android:value="tarefa" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="treino"
+        android:enabled="true"
+        android:icon="@drawable/ic_treino"
+        android:shortcutShortLabel="@string/atalho_treino">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.ricardo.aprumo"
+            android:targetClass="com.ricardo.aprumo.MainActivity">
+            <extra android:name="ir" android:value="treino" />
+        </intent>
+    </shortcut>
+</shortcuts>

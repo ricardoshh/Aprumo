@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../foco.dart';
 import '../modelos.dart';
 import '../motor.dart';
 import '../widgets/comuns.dart';
@@ -54,18 +55,10 @@ class TelaEvolucao extends StatelessWidget {
         : d.pesos;
     final dif = d.pesos.last.kg - d.pesos.first.kg;
 
-    // Minutos nas últimas 8 semanas, começando na segunda-feira.
-    final segunda = maisDias(hoje, 1 - hoje.weekday);
-    final semanas = <Ponto>[];
-    for (var i = 7; i >= 0; i--) {
-      final ini = maisDias(segunda, -7 * i);
-      var soma = 0;
-      for (final s in d.sessoes) {
-        final n = diasEntre(ini, DateTime.parse(s.dia));
-        if (n >= 0 && n < 7) soma += s.minutos;
-      }
-      semanas.add(Ponto(diaCurto(chaveDia(ini)), soma.toDouble()));
-    }
+    final semanas = [
+      for (final (ini, v) in m.minutosPorSemana(hoje, 8))
+        Ponto(diaCurto(chaveDia(ini)), v.toDouble()),
+    ];
     final av = d.avaliacoes;
 
     return ListView(

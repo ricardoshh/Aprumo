@@ -37,4 +37,12 @@
             android:textColor="@color/widget_texto"
             android:textSize="14sp" />
     </LinearLayout>
+    <ImageView
+        android:id="@+id/gasto"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/atalho_gasto"
+        android:padding="10dp"
+        android:src="@drawable/ic_gasto"
+        android:tint="@color/widget_texto" />
 </LinearLayout>

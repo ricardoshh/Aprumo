@@ -1,0 +1,5 @@
+<resources>
+    <string name="atalho_gasto">Lançar gasto</string>
+    <string name="atalho_tarefa">Nova tarefa</string>
+    <string name="atalho_treino">Treinar</string>
+</resources>

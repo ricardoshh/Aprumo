@@ -30,17 +30,20 @@ class CampoValor extends StatelessWidget {
   final String? erro;
   final String? ajuda;
   final bool foco;
+  final ValueChanged<String>? aoMudar;
   const CampoValor(this.controle,
       {super.key,
       this.rotulo = 'Valor',
       this.erro,
       this.ajuda,
-      this.foco = false});
+      this.foco = false,
+      this.aoMudar});
 
   @override
   Widget build(BuildContext context) => TextField(
         controller: controle,
         autofocus: foco,
+        onChanged: aoMudar,
         keyboardType:
             const TextInputType.numberWithOptions(decimal: true, signed: true),
         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
@@ -298,14 +301,15 @@ class _FormCartaoState extends State<FormCartao> {
 
 // ------------------------------------------------- origem: conta ou cartão
 
-class _Origem extends StatelessWidget {
+class OrigemDinheiro extends StatelessWidget {
   final DadosFinanceiros f;
   final String? contaId;
   final String? cartaoId;
   final bool cartoes;
   final void Function(String? conta, String? cartao) aoMudar;
-  const _Origem(
-      {required this.f,
+  const OrigemDinheiro(
+      {super.key,
+      required this.f,
       required this.contaId,
       required this.cartaoId,
       required this.cartoes,
@@ -335,19 +339,108 @@ class _Origem extends StatelessWidget {
       );
 }
 
-Widget _categorias(
-        bool entrada, String valor, ValueChanged<String> aoMudar) =>
-    EscolhaUnica<String>(
-      opcoes: {
-        for (final c in iconesCategoria.keys)
-          if (c != 'Cartão' &&
-              (c == 'Outros' ||
-                  entrada == (c == 'Salário' || c == 'Renda extra')))
-            c: c,
-      },
-      valor: valor,
-      aoMudar: aoMudar,
+/// Categorias prontas e as criadas pela pessoa, com opção de criar outra.
+class EscolhaCategoria extends StatelessWidget {
+  final Armazem armazem;
+  final bool entrada;
+  final String valor;
+  final ValueChanged<String> aoMudar;
+  const EscolhaCategoria(
+      {super.key,
+      required this.armazem,
+      required this.entrada,
+      required this.valor,
+      required this.aoMudar});
+
+  Future<void> _nova(BuildContext context) async {
+    final n = await showDialog<String>(
+        context: context,
+        builder: (_) => _DialogoCategoria(f: armazem.dados.financas));
+    if (n == null) return;
+    armazem.dados.financas.categorias.add(n);
+    armazem.salvar();
+    aoMudar(n);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nomes = <String>{
+      for (final c in iconesCategoria.keys)
+        if (c != 'Cartão' &&
+            (c == 'Outros' ||
+                entrada == (c == 'Salário' || c == 'Renda extra')))
+          c,
+      ...armazem.dados.financas.categorias,
+      valor,
+    };
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final c in nomes)
+          ChoiceChip(
+              label: Text(c),
+              selected: c == valor,
+              onSelected: (_) => aoMudar(c)),
+        ActionChip(
+            avatar: const Icon(Icons.add, size: 18),
+            label: const Text('Nova'),
+            onPressed: () => _nova(context)),
+      ],
     );
+  }
+}
+
+class _DialogoCategoria extends StatefulWidget {
+  final DadosFinanceiros f;
+  const _DialogoCategoria({required this.f});
+
+  @override
+  State<_DialogoCategoria> createState() => _DialogoCategoriaState();
+}
+
+class _DialogoCategoriaState extends State<_DialogoCategoria> {
+  final _nome = TextEditingController();
+  String? _erro;
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final n = _nome.text.trim();
+    // 'Cartão' está entre as prontas: é reservada para a fatura.
+    final existe = [...iconesCategoria.keys, ...widget.f.categorias]
+        .any((c) => c.toLowerCase() == n.toLowerCase());
+    if (n.isEmpty || existe) {
+      setState(() =>
+          _erro = n.isEmpty ? 'Dê um nome.' : 'Essa categoria já existe.');
+      return;
+    }
+    Navigator.of(context).pop(n);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Nova categoria'),
+        content: TextField(
+          controller: _nome,
+          autofocus: true,
+          maxLength: 24,
+          textCapitalization: TextCapitalization.sentences,
+          onSubmitted: (_) => _ok(),
+          decoration: InputDecoration(labelText: 'Nome', errorText: _erro),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: _ok, child: const Text('Criar')),
+        ],
+      );
+}
 
 // -------------------------------------------------------------- lançamento
 
@@ -361,8 +454,15 @@ class FormLancamento extends StatefulWidget {
   final Armazem armazem;
   final Lancamento? lancamento;
   final String? cartaoId;
+
+  /// Começa preenchido, mas ainda não existe.
+  final Lancamento? rascunho;
   const FormLancamento(
-      {super.key, required this.armazem, this.lancamento, this.cartaoId});
+      {super.key,
+      required this.armazem,
+      this.lancamento,
+      this.cartaoId,
+      this.rascunho});
 
   @override
   State<FormLancamento> createState() => _FormLancamentoState();
@@ -372,25 +472,95 @@ class _FormLancamentoState extends State<FormLancamento> {
   DadosFinanceiros get f => widget.armazem.dados.financas;
   Lancamento? get l => widget.lancamento;
 
-  late TipoLancamento _tipo = l?.tipo ?? TipoLancamento.saida;
+  Lancamento? get _base => l ?? widget.rascunho;
+
+  late TipoLancamento _tipo = _base?.tipo ?? TipoLancamento.saida;
   late final _valor =
-      TextEditingController(text: l == null ? '' : _campo(l!.valor));
-  late final _desc = TextEditingController(text: l?.descricao);
-  late String _cat = l?.categoria ?? 'Outros';
-  late String? _cartao = l?.cartaoId ?? widget.cartaoId;
+      TextEditingController(text: (_base?.valor ?? 0) == 0 ? '' : _campo(_base!.valor));
+  late final _desc = TextEditingController(text: _base?.descricao);
+  late final _nota = TextEditingController(text: _base?.nota);
+  late String _cat = _base?.categoria ?? 'Outros';
+  late String? _cartao = _base?.cartaoId ?? widget.cartaoId;
   late String? _conta =
-      l?.contaId ?? (_cartao == null ? f.contas.first.id : null);
-  late String? _destino = l?.destinoId;
-  late String _dia = l?.dia ?? chaveDia(DateTime.now());
-  late int _parcelas = l?.parcelas ?? 1;
-  late bool _pago = l?.pago ?? true;
+      _base?.contaId ?? (_cartao == null ? f.contas.first.id : null);
+  late String? _destino = _base?.destinoId;
+  late String _dia = _base?.dia ?? chaveDia(DateTime.now());
+  late int _parcelas = _base?.parcelas ?? 1;
+  late bool _pago = _base?.pago ?? true;
   String? _erroValor, _erroDestino;
 
   @override
   void dispose() {
     _valor.dispose();
     _desc.dispose();
+    _nota.dispose();
     super.dispose();
+  }
+
+  /// O formulário difere do que está salvo em algo que muda as parcelas.
+  bool get _mudou =>
+      l != null &&
+      (lerReais(_valor.text) != l!.valor ||
+          _dia != l!.dia ||
+          _cartao != l!.cartaoId ||
+          _tipo != l!.tipo ||
+          _parcelas != l!.parcelas);
+
+  Future<void> _antecipar(Cartao c) async {
+    final x = Caixa(f, DateTime.now());
+    final (n, soma) = x.antecipaveis(l!);
+    final fatura = x.faturaAberta(c);
+    final d = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) =>
+          _FolhaAntecipar(parcelas: n, total: soma, fatura: fatura),
+    );
+    if (d == null) return;
+    l!
+      ..antecipa = fatura
+      ..desconto = d;
+    widget.armazem.salvar();
+    if (mounted) setState(() {});
+  }
+
+  List<Widget> _antecipacao(Cartao c) {
+    if (_mudou) {
+      return [
+        if (l!.antecipa != null)
+          const Text('Ao salvar esta mudança, a antecipação é desfeita.'),
+      ];
+    }
+    if (l!.antecipa != null) {
+      return [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.fast_forward_outlined),
+          title: const Text('Parcelas antecipadas'),
+          subtitle: Text('Entraram na fatura de '
+              '${nomeDoMes(l!.antecipa!).toLowerCase()}'
+              '${l!.desconto > 0 ? ', com ${reais(l!.desconto)} de desconto' : ''}'),
+        ),
+        OutlinedButton(
+            onPressed: () {
+              setState(() => l!
+                ..antecipa = null
+                ..desconto = 0);
+              widget.armazem.salvar();
+            },
+            child: const Text('Desfazer antecipação')),
+      ];
+    }
+    final n = Caixa(f, DateTime.now()).antecipaveis(l!).$1;
+    return [
+      if (n > 0)
+        OutlinedButton.icon(
+            onPressed: () => _antecipar(c),
+            icon: const Icon(Icons.fast_forward_outlined),
+            label: Text(
+                n == 1 ? 'Antecipar 1 parcela' : 'Antecipar $n parcelas')),
+    ];
   }
 
   void _salvar() {
@@ -403,6 +573,7 @@ class _FormLancamentoState extends State<FormLancamento> {
           : null;
     });
     if (_erroValor != null || _erroDestino != null) return;
+    final mudou = _mudou;
     final n = l ??
         Lancamento(
             id: novoId(), tipo: _tipo, descricao: '', valor: v!, dia: _dia);
@@ -418,8 +589,14 @@ class _FormLancamentoState extends State<FormLancamento> {
       ..cartaoId = transf ? null : _cartao
       ..destinoId = transf ? _destino : null
       ..parcelas = _cartao != null && !transf ? _parcelas : 1
+      ..nota = _nota.text.trim()
       // Data futura nunca conta como feita.
       ..pago = _pago && _dia.compareTo(chaveDia(DateTime.now())) <= 0;
+    if (mudou) {
+      n
+        ..antecipa = null
+        ..desconto = 0;
+    }
     if (l == null) f.lancamentos.add(n);
     widget.armazem.salvar();
     Navigator.of(context).pop();
@@ -456,6 +633,7 @@ class _FormLancamentoState extends State<FormLancamento> {
       const SizedBox(height: 16),
       CampoValor(_valor,
           foco: l == null,
+          aoMudar: l == null ? null : (_) => setState(() {}),
           rotulo: _cartao != null && _parcelas > 1 ? 'Valor total' : 'Valor',
           erro: _erroValor),
       const SizedBox(height: 12),
@@ -464,7 +642,7 @@ class _FormLancamentoState extends State<FormLancamento> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(labelText: 'Descrição')),
       _rotulo(context, transf ? 'De' : (entrada ? 'Entra em' : 'Pago com')),
-      _Origem(
+      OrigemDinheiro(
           f: f,
           contaId: _conta,
           cartaoId: _cartao,
@@ -475,7 +653,7 @@ class _FormLancamentoState extends State<FormLancamento> {
               })),
       if (transf) ...[
         _rotulo(context, 'Para'),
-        _Origem(
+        OrigemDinheiro(
             f: f,
             contaId: _destino,
             cartaoId: null,
@@ -486,7 +664,11 @@ class _FormLancamentoState extends State<FormLancamento> {
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
       ] else ...[
         _rotulo(context, 'Categoria'),
-        _categorias(entrada, _cat, (x) => setState(() => _cat = x)),
+        EscolhaCategoria(
+            armazem: widget.armazem,
+            entrada: entrada,
+            valor: _cat,
+            aoMudar: (x) => setState(() => _cat = x)),
       ],
       ListTile(
         contentPadding: EdgeInsets.zero,
@@ -528,6 +710,8 @@ class _FormLancamentoState extends State<FormLancamento> {
             ],
           ),
         ),
+      if (c != null && l?.cartaoId != null && l!.parcelas > 1)
+        ..._antecipacao(c),
       if (_cartao == null)
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -536,6 +720,13 @@ class _FormLancamentoState extends State<FormLancamento> {
           value: _pago && !futuro,
           onChanged: futuro ? null : (x) => setState(() => _pago = x),
         ),
+      const SizedBox(height: 12),
+      TextField(
+          controller: _nota,
+          minLines: 1,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Observação')),
       const SizedBox(height: 16),
       FilledButton(onPressed: _salvar, child: const Text('Salvar')),
       if (l == null)
@@ -565,6 +756,70 @@ class _FormLancamentoState extends State<FormLancamento> {
           child: const Text('Apagar lançamento'),
         ),
     ]);
+  }
+}
+
+/// Confirma a antecipação. Devolve o desconto em centavos, ou null.
+class _FolhaAntecipar extends StatefulWidget {
+  final int parcelas;
+  final int total;
+  final int fatura;
+  const _FolhaAntecipar(
+      {required this.parcelas, required this.total, required this.fatura});
+
+  @override
+  State<_FolhaAntecipar> createState() => _FolhaAnteciparState();
+}
+
+class _FolhaAnteciparState extends State<_FolhaAntecipar> {
+  final _desconto = TextEditingController();
+  String? _erro;
+
+  @override
+  void dispose() {
+    _desconto.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final v = _desconto.text.trim().isEmpty ? 0 : lerReais(_desconto.text);
+    if (v == null || v < 0 || v >= widget.total) {
+      setState(() => _erro = 'Precisa ser menor que ${reais(widget.total)}.');
+      return;
+    }
+    Navigator.of(context).pop(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final uma = widget.parcelas == 1;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            24, 0, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Antecipar parcelas', style: t.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+                '${uma ? 'A parcela que falta, de' : 'As ${widget.parcelas} parcelas que faltam, no total de'} '
+                '${reais(widget.total)}, ${uma ? 'vem' : 'vêm'} para a fatura de '
+                '${nomeDoMes(widget.fatura).toLowerCase()}. Faça o pedido '
+                'também no app do cartão.',
+                style: t.bodyLarge),
+            const SizedBox(height: 16),
+            CampoValor(_desconto,
+                rotulo: 'Desconto, se tiver',
+                erro: _erro,
+                ajuda: 'Quanto o banco abateu por antecipar.'),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _ok, child: const Text('Antecipar')),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -749,7 +1004,7 @@ class _FormFixaState extends State<FormFixa> {
       else
         Text(nomeDoMes(_inicio)),
       _rotulo(context, entrada ? 'Entra em' : 'Pago com'),
-      _Origem(
+      OrigemDinheiro(
           f: f,
           contaId: _conta,
           cartaoId: _cartao,
@@ -759,7 +1014,11 @@ class _FormFixaState extends State<FormFixa> {
                 _cartao = b;
               })),
       _rotulo(context, 'Categoria'),
-      _categorias(entrada, _cat, (v) => setState(() => _cat = v)),
+      EscolhaCategoria(
+          armazem: widget.armazem,
+          entrada: entrada,
+          valor: _cat,
+          aoMudar: (v) => setState(() => _cat = v)),
       const SizedBox(height: 24),
       FilledButton(onPressed: _salvar, child: const Text('Salvar')),
       if (x != null && x!.totalParcelas == 0)
@@ -877,7 +1136,7 @@ class _AcoesMovimentoState extends State<_AcoesMovimento> {
                           'lance como uma compra.'
                       : null),
               _rotulo(context, entrada ? 'Entrou em' : 'Saiu de'),
-              _Origem(
+              OrigemDinheiro(
                   f: f,
                   contaId: _conta,
                   cartaoId: null,

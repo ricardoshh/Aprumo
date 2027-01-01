@@ -23,6 +23,7 @@ class GpsServico : Service(), LocationListener {
     companion object {
         private val trava = Any()
         private var ativo = false
+        private var provedor = true
         private var pausado = false
         private var metros = 0.0
         private var precisao = -1f
@@ -41,6 +42,22 @@ class GpsServico : Service(), LocationListener {
             c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
+        /** Confere tudo o que impede a medição, antes de começar. */
+        fun situacao(c: Context): String {
+            if (!permitido(c)) return if (
+                c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            ) "aproximada" else "permissao"
+            return if (gpsLigado(c)) "ok" else "desligado"
+        }
+
+        private fun gpsLigado(c: Context) = try {
+            (c.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+                .isProviderEnabled(LocationManager.GPS_PROVIDER)
+        } catch (e: Exception) {
+            false
+        }
+
         fun ligado(): Boolean = synchronized(trava) { ativo }
 
         /** Milissegundos de corrida, sem contar pausas. */
@@ -49,8 +66,9 @@ class GpsServico : Service(), LocationListener {
             return t - inicio - parado
         }
 
-        fun zerar() = synchronized(trava) {
-            metros = 0.0; precisao = -1f; ultimo = null; descartes = 0
+        fun zerar(comSinal: Boolean = false) = synchronized(trava) {
+            if (!comSinal) precisao = -1f
+            metros = 0.0; ultimo = null; descartes = 0
             inicio = SystemClock.elapsedRealtime(); parado = 0; pausado = false
             marcoKm = 0; marcoPonto = 0.0
             parciais.clear(); pontos.setLength(0); recentes.clear()
@@ -73,7 +91,7 @@ class GpsServico : Service(), LocationListener {
             val ritmo = if (a != null && b != null && b.second - a.second > 15)
                 (b.first - a.first) / 1000.0 / ((b.second - a.second) / 1000.0) else 0.0
             mapOf(
-                "ativo" to ativo, "metros" to metros, "precisao" to precisao.toDouble(),
+                "ativo" to ativo, "ligado" to provedor, "metros" to metros, "precisao" to precisao.toDouble(),
                 "ritmo" to ritmo, "parciais" to ArrayList(parciais), "pontos" to pontos.toString()
             )
         }
@@ -134,7 +152,7 @@ class GpsServico : Service(), LocationListener {
             startForeground(11, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         else startForeground(11, n)
         if (!permitido(this)) { stopSelf(); return START_NOT_STICKY }
-        synchronized(trava) { ativo = true }
+        synchronized(trava) { ativo = true; provedor = gpsLigado(this) }
         cpu = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aprumo:corrida")
             .apply { acquire(4 * 60 * 60 * 1000L) }
@@ -150,8 +168,8 @@ class GpsServico : Service(), LocationListener {
     override fun onLocationChanged(l: Location) = synchronized(trava) { somar(l) }
 
     // Android antigo chama estes; sem eles o app fecha.
-    override fun onProviderEnabled(p: String) {}
-    override fun onProviderDisabled(p: String) {}
+    override fun onProviderEnabled(p: String) = synchronized(trava) { provedor = true }
+    override fun onProviderDisabled(p: String) = synchronized(trava) { provedor = false; precisao = -1f }
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
 

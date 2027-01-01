@@ -18,8 +18,11 @@ class EstadoGps {
   /// Segundos por quilômetro agora; 0 = parado ou sem dado.
   final double ritmoAtual;
   final Percurso percurso;
-  const EstadoGps(
-      this.ativo, this.km, this.precisao, this.ritmoAtual, this.percurso);
+
+  /// O GPS do celular está ligado.
+  final bool ligado;
+  const EstadoGps(this.ativo, this.km, this.precisao, this.ritmoAtual,
+      this.percurso, {this.ligado = true});
 
   bool get temSinal => precisao >= 0 && precisao <= 30;
 }
@@ -91,6 +94,27 @@ class Nativo {
 
   static Future<String?> pastaFotos() => _chamar<String>('pastaFotos');
 
+  /// 'ok', 'falhou' ou 'sem' (o celular não tem senha configurada).
+  static Future<String> autenticar() async =>
+      await _chamar<String>('autenticar') ?? 'falhou';
+
+  /// Esconde o conteúdo na lista de apps recentes (Android 13 em diante).
+  static Future<void> esconderRecentes(bool v) =>
+      _chamar<void>('esconderRecentes', {'ligado': v});
+
+  /// Null tira a senha do backup.
+  static Future<bool> senhaBackup(String? s) async =>
+      await _chamar<bool>('senhaBackup', {'senha': s}) ?? false;
+  static Future<bool> backupTemSenha() async =>
+      await _chamar<bool>('backupTemSenha') ?? false;
+
+  /// Null se a senha está errada.
+  static Future<String?> decifrar(String texto, String senha) =>
+      _chamar<String>('decifrar', {'texto': texto, 'senha': senha});
+
+  /// Atalho que abriu o app: 'gasto', 'tarefa', 'treino' ou null.
+  static Future<String?> destino() => _chamar<String>('destino');
+
   static Future<String?> versao() => _chamar<String>('versao');
   static Future<bool> podeInstalar() async =>
       await _chamar<bool>('podeInstalar') ?? false;
@@ -102,6 +126,17 @@ class Nativo {
 
   static Future<bool> gpsPermissao() async =>
       await _chamar<bool>('gpsPermissao') ?? false;
+
+  /// 'ok', 'permissao', 'aproximada' ou 'desligado'.
+  static Future<String> gpsSituacao() async =>
+      await _chamar<String>('gpsSituacao') ?? 'permissao';
+  static Future<void> gpsZerar() => _chamar<void>('gpsZerar');
+  static Future<void> ajustesGps() => _chamar<void>('ajustesGps');
+  static Future<void> ajustesApp() => _chamar<void>('ajustesApp');
+
+  /// Abaixa a música de outros apps, sem parar.
+  static Future<void> musica(bool baixar) =>
+      _chamar<void>('musica', {'baixar': baixar});
 
   static Future<void> gpsIniciar() => _chamar<void>('gpsIniciar');
   static Future<void> gpsPausar(bool p) =>
@@ -123,6 +158,7 @@ class Nativo {
         parciais: [for (final x in r['parciais'] as List) (x as num).toInt()],
         pontos: r['pontos'] as String,
       ),
+      ligado: r['ligado'] as bool? ?? true,
     );
   }
 }

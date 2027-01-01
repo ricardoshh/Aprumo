@@ -11,6 +11,7 @@ import 'nativo.dart';
 /// Guarda tudo no aparelho e avisa as telas quando algo muda.
 class Armazem extends ChangeNotifier {
   static const _chave = 'dados_v1';
+  static const _chaveAndamento = 'treino_andamento';
   final SharedPreferences _prefs;
   Dados dados;
 
@@ -22,6 +23,14 @@ class Armazem extends ChangeNotifier {
   /// Onde ficou o último backup automático.
   String? localBackup;
   Timer? _espera;
+
+  /// Treino interrompido, se houver.
+  Andamento? andamento;
+
+  /// Durante o treino o app não trava, mesmo com a tela apagada.
+  bool emTreino = false;
+  late final ValueNotifier<bool> travado =
+      ValueNotifier(dados.perfil?.trava ?? false);
 
   Motor get motor => Motor(dados, ajuste: ajuste);
   Perfil? get perfil => dados.perfil;
@@ -38,7 +47,17 @@ class Armazem extends ChangeNotifier {
         await prefs.setString('${_chave}_ilegivel', texto);
       }
     }
-    return Armazem._(prefs, dados);
+    final a = Armazem._(prefs, dados);
+    final parado = prefs.getString(_chaveAndamento);
+    if (parado != null) {
+      try {
+        a.andamento = Andamento.fromJson(
+            Map<String, dynamic>.from(jsonDecode(parado) as Map));
+      } catch (_) {
+        await prefs.remove(_chaveAndamento);
+      }
+    }
+    return a;
   }
 
   static Dados _ler(String texto) =>
@@ -58,6 +77,17 @@ class Armazem extends ChangeNotifier {
       await Nativo.sincronizar(motor);
       localBackup = await Nativo.backup(exportar());
     });
+  }
+
+  Future<void> guardarAndamento(Andamento a) async {
+    andamento = a;
+    await _prefs.setString(_chaveAndamento, jsonEncode(a.toJson()));
+  }
+
+  Future<void> limparAndamento() async {
+    andamento = null;
+    notifyListeners();
+    await _prefs.remove(_chaveAndamento);
   }
 
   void ajustarHoje(Ajuste? a) {

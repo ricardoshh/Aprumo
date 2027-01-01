@@ -5,6 +5,8 @@ import '../financas.dart';
 import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
 import 'financas_formularios.dart';
+import 'financas_planejar.dart';
+import 'gasto_rapido.dart';
 import 'tarefas.dart' show SeletorMes;
 
 const iconesCategoria = <String, IconData>{
@@ -43,6 +45,7 @@ class TelaFinancas extends StatefulWidget {
 
 class _TelaFinancasState extends State<TelaFinancas> {
   late int _mes = mesDe(DateTime.now());
+  static const _margem = EdgeInsets.fromLTRB(20, 12, 20, 96);
 
   DadosFinanceiros get f => widget.armazem.dados.financas;
   String _r(int v) => f.ocultar ? r'R$ ••••' : reais(v);
@@ -55,131 +58,216 @@ class _TelaFinancasState extends State<TelaFinancas> {
     final t = Theme.of(context).textTheme;
     if (f.contas.isEmpty) return _vazio(t);
     final x = Caixa(f, DateTime.now());
-    final r = x.resumo(_mes);
-    final cores = Theme.of(context).colorScheme;
-    final passado = _mes < x.mesAtual;
-    final gastos = x.gastosPorCategoria(_mes);
-
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => novoLancamento(context, widget.armazem),
-        icon: const Icon(Icons.add),
-        label: const Text('Lançar'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: SeletorMes(
-                    mes: _mes, aoMudar: (m) => setState(() => _mes = m)),
-              ),
-              IconButton(
-                tooltip: f.ocultar ? 'Mostrar valores' : 'Ocultar valores',
-                icon: Icon(f.ocultar
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined),
-                onPressed: () {
-                  f.ocultar = !f.ocultar;
-                  widget.armazem.salvar();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: r.fim < 0 ? cores.errorContainer : cores.primaryContainer,
-                borderRadius: BorderRadius.circular(28)),
-            child: DefaultTextStyle.merge(
-              style: TextStyle(
-                  color: r.fim < 0
-                      ? cores.onErrorContainer
-                      : cores.onPrimaryContainer),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => gastoRapido(context, widget.armazem),
+          icon: const Icon(Icons.add),
+          label: const Text('Lançar'),
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+              child: Row(
                 children: [
-                  Text(passado ? 'Fechou o mês com' : 'Previsto no fim do mês',
-                      style: const TextStyle(fontSize: 16)),
-                  FittedBox(
-                    child: Text(_r(r.fim),
-                        style: const TextStyle(
-                            fontSize: 38,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1)),
+                  Expanded(
+                    child: SeletorMes(
+                        mes: _mes, aoMudar: (m) => setState(() => _mes = m)),
                   ),
-                  const SizedBox(height: 12),
-                  _linha('Saldo anterior', _r(r.anterior)),
-                  _linha('Entradas', '+ ${_r(r.entradas)}'),
-                  _linha('Saídas', '- ${_r(r.saidas)}'),
-                  if (r.atrasado != 0)
-                    _linha('Atrasado de outros meses', _r(r.atrasado)),
-                  if (_mes == x.mesAtual) ...[
-                    const Divider(height: 24),
-                    _linha('Você tem agora', _r(x.saldoAtual), forte: true),
-                  ],
+                  IconButton(
+                    tooltip: f.ocultar ? 'Mostrar valores' : 'Ocultar valores',
+                    icon: Icon(f.ocultar
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined),
+                    onPressed: () {
+                      f.ocultar = !f.ocultar;
+                      widget.armazem.salvar();
+                    },
+                  ),
                 ],
               ),
             ),
-          ),
-          const TituloSecao('Próximos 6 meses'),
-          Text('Quanto deve sobrar no fim de cada mês.', style: t.bodyMedium),
-          const SizedBox(height: 8),
-          Grafico(
-            key: ValueKey(_mes),
-            barras: true,
-            rotulo: 'Fim de ',
-            inicial: (_mes - x.mesAtual).clamp(0, 5),
-            pontos: [
-              for (var m = x.mesAtual; m < x.mesAtual + 6; m++)
-                Ponto(mesCurto(m), x.resumo(m).fim / 100),
-            ],
-            escrever: (v) => _r((v * 100).round()),
-          ),
-          _titulo('Contas', () => _ir(FormConta(armazem: widget.armazem))),
-          for (final c in f.contas)
-            _cartao(
-              icone: iconeConta(c.tipo),
-              titulo: c.nome,
-              nota: c.soma ? nomesTipoConta[c.tipo]! : 'Fora da soma',
-              valor: _r(x.saldoConta(c)),
-              aoTocar: () =>
-                  _ir(FormConta(armazem: widget.armazem, conta: c)),
+            const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                Tab(text: 'Resumo'),
+                Tab(text: 'Extrato'),
+                Tab(text: 'Contas'),
+                Tab(text: 'Planejar'),
+              ],
             ),
-          _titulo('Cartões', () => _ir(FormCartao(armazem: widget.armazem))),
-          if (f.cartoes.isEmpty)
-            Text('Nenhum cartão cadastrado.', style: t.bodyLarge),
-          for (final c in f.cartoes) _cartaoCredito(c, x),
-          _titulo('Fixas e empréstimos',
-              () => _ir(FormFixa(armazem: widget.armazem))),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event_repeat),
-            title: Text('${f.fixas.length} '
-                '${f.fixas.length == 1 ? 'cadastrada' : 'cadastradas'}'),
-            subtitle: const Text('Salário, aluguel, assinaturas, parcelas'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _ir(TelaFixas(armazem: widget.armazem)),
-          ),
-          if (r.atrasados.isNotEmpty) ...[
-            const TituloSecao('Atrasadas'),
-            for (final m in r.atrasados) _movimento(m, x),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _resumo(x, t),
+                  _Extrato(
+                      key: ValueKey(_mes),
+                      armazem: widget.armazem,
+                      mes: _mes,
+                      linha: (m) => _movimento(m, x)),
+                  _contas(x, t),
+                  AbaPlanejar(armazem: widget.armazem, mes: _mes),
+                ],
+              ),
+            ),
           ],
-          const TituloSecao('Movimentos do mês'),
-          if (r.movimentos.isEmpty)
-            Text('Nada neste mês.', style: t.bodyLarge),
-          for (final m in r.movimentos) _movimento(m, x),
-          if (gastos.isNotEmpty) ...[
-            const TituloSecao('Para onde vai o dinheiro'),
-            Text('No cartão, conta a parcela da fatura que vence neste mês.',
-                style: t.bodyMedium),
-            const SizedBox(height: 12),
-            for (final g in gastos) _categoria(g, gastos.first.$2),
-          ],
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _resumo(Caixa x, TextTheme t) {
+    final cores = Theme.of(context).colorScheme;
+    final r = x.resumo(_mes);
+    final atual = _mes == x.mesAtual;
+    final passado = _mes < x.mesAtual;
+    final gastos = x.gastosPorCategoria(_mes);
+    final antes = {for (final (c, v) in x.gastosPorCategoria(_mes - 1)) c: v};
+    final total = gastos.fold(0, (a, g) => a + g.$2);
+    final totalAntes = antes.values.fold(0, (a, v) => a + v);
+    final previsao = x.resumos(x.mesAtual, x.mesAtual + 5);
+    final vencer = atual ? x.aVencer(7) : const <Movimento>[];
+    final estouros = [
+      for (final (c, v) in gastos)
+        if (f.limites[c] != null && v > f.limites[c]!) c,
+    ];
+    return ListView(
+      padding: _margem,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+              color: r.fim < 0 ? cores.errorContainer : cores.primaryContainer,
+              borderRadius: BorderRadius.circular(28)),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(
+                color: r.fim < 0
+                    ? cores.onErrorContainer
+                    : cores.onPrimaryContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(passado ? 'Fechou o mês com' : 'Previsto no fim do mês',
+                    style: const TextStyle(fontSize: 16)),
+                FittedBox(
+                  child: Text(_r(r.fim),
+                      style: const TextStyle(
+                          fontSize: 38,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -1)),
+                ),
+                if (atual)
+                  Text(r.fim > 0
+                      ? 'Dá para gastar até ${_r(x.porDia(r))} por dia até o '
+                          'fim do mês.'
+                      : 'Sem folga este mês: cada gasto novo aumenta o buraco.'),
+                const SizedBox(height: 12),
+                _linha('Saldo anterior', _r(r.anterior)),
+                _linha('Entradas', '+ ${_r(r.entradas)}'),
+                _linha('Saídas', '- ${_r(r.saidas)}'),
+                if (r.atrasado != 0)
+                  _linha('Atrasado de outros meses', _r(r.atrasado)),
+                if (atual) ...[
+                  const Divider(height: 24),
+                  _linha('Você tem agora', _r(x.saldoAtual), forte: true),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (estouros.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ListTile(
+              tileColor: cores.errorContainer,
+              textColor: cores.onErrorContainer,
+              iconColor: cores.onErrorContainer,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
+              leading: const Icon(Icons.warning_amber),
+              title: Text('Passou do limite: ${estouros.join(', ')}'),
+              onTap: () => _ir(TelaCategoria(
+                  armazem: widget.armazem,
+                  categoria: estouros.first,
+                  mes: _mes)),
+            ),
+          ),
+        if (vencer.isNotEmpty) ...[
+          const TituloSecao('Vence em até 7 dias'),
+          for (final m in vencer) _movimento(m, x),
+        ],
+        const TituloSecao('Para onde vai o dinheiro'),
+        if (gastos.isEmpty)
+          Text('Nenhum gasto neste mês.', style: t.bodyLarge)
+        else ...[
+          Text(
+              '${_r(total)} no mês'
+              '${totalAntes == 0 ? '' : total >= totalAntes ? ', ${_r(total - totalAntes)} a mais que no anterior' : ', ${_r(totalAntes - total)} a menos que no anterior'}.',
+              style: t.bodyLarge),
+          Text('No cartão, conta a parcela da fatura que vence neste mês.',
+              style: t.bodyMedium),
+          const SizedBox(height: 12),
+          for (final g in gastos)
+            _categoria(g, gastos.first.$2, total, antes[g.$1] ?? 0,
+                totalAntes > 0),
+        ],
+        const TituloSecao('Próximos 6 meses'),
+        Text('Quanto deve sobrar no fim de cada mês.', style: t.bodyMedium),
+        const SizedBox(height: 8),
+        Grafico(
+          key: ValueKey(_mes),
+          barras: true,
+          rotulo: 'Fim de ',
+          inicial: (_mes - x.mesAtual).clamp(0, 5),
+          pontos: [
+            for (final p in previsao) Ponto(mesCurto(p.mes), p.fim / 100),
+          ],
+          escrever: (v) => _r((v * 100).round()),
+        ),
+      ],
+    );
+  }
+
+  Widget _contas(Caixa x, TextTheme t) {
+    final dividas = x.dividas();
+    final m = x.mesAtual;
+    final vivas = f.fixas.where((e) => e.fim == null || e.fim! >= m).length;
+    return ListView(
+      padding: _margem,
+      children: [
+        _titulo('Contas', () => _ir(FormConta(armazem: widget.armazem))),
+        for (final c in f.contas)
+          _cartao(
+            icone: iconeConta(c.tipo),
+            titulo: c.nome,
+            nota: c.soma ? nomesTipoConta[c.tipo]! : 'Fora da soma',
+            valor: _r(x.saldoConta(c)),
+            aoTocar: () => _ir(FormConta(armazem: widget.armazem, conta: c)),
+          ),
+        _titulo('Cartões', () => _ir(FormCartao(armazem: widget.armazem))),
+        if (f.cartoes.isEmpty)
+          Text('Nenhum cartão cadastrado.', style: t.bodyLarge),
+        for (final c in f.cartoes) _cartaoCredito(c, x),
+        _titulo('Fixas e empréstimos',
+            () => _ir(FormFixa(armazem: widget.armazem))),
+        _cartao(
+          icone: Icons.event_repeat,
+          titulo: 'Contas de todo mês',
+          nota: 'Salário, aluguel, assinaturas',
+          valor: '$vivas',
+          aoTocar: () => _ir(TelaFixas(armazem: widget.armazem)),
+        ),
+        _cartao(
+          icone: Icons.trending_down,
+          titulo: 'O que falta pagar',
+          nota: 'Empréstimos e compras parceladas',
+          valor: _r(dividas.fold(0, (a, d) => a + d.total)),
+          aoTocar: () => _ir(TelaDividas(armazem: widget.armazem)),
+        ),
+      ],
     );
   }
 
@@ -330,18 +418,31 @@ class _TelaFinancasState extends State<TelaFinancas> {
     );
   }
 
-  Widget _categoria((String, int) g, int maior) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+  Widget _categoria(
+      (String, int) g, int maior, int total, int antes, bool comparar) {
+    final cores = Theme.of(context).colorScheme;
+    final limite = f.limites[g.$1];
+    final passou = limite != null && g.$2 > limite;
+    final dif = g.$2 - antes;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _ir(TelaCategoria(
+          armazem: widget.armazem, categoria: g.$1, mes: _mes)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             Icon(iconeCategoria(g.$1)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Expanded(child: Text(g.$1)),
+                      Expanded(
+                          child: Text(
+                              '${g.$1}, ${(g.$2 / total * 100).round()}%')),
                       Text(_r(g.$2),
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                     ],
@@ -350,13 +451,222 @@ class _TelaFinancasState extends State<TelaFinancas> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
-                        minHeight: 8, value: g.$2 / maior),
+                        minHeight: 8,
+                        color: passou ? cores.error : null,
+                        value: (g.$2 / (limite == null || limite == 0 ? maior : limite))
+                            .clamp(0.0, 1.0)),
                   ),
+                  if (limite != null || (comparar && dif != 0))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                          [
+                            if (limite != null)
+                              passou
+                                  ? 'Passou ${_r(g.$2 - limite)} do limite'
+                                  : 'Restam ${_r(limite - g.$2)} do limite',
+                            if (comparar && dif != 0)
+                              '${_r(dif.abs())} ${dif > 0 ? 'a mais' : 'a menos'} que no mês anterior',
+                          ].join('. '),
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: passou ? cores.error : null)),
+                    ),
                 ],
               ),
             ),
+            const Icon(Icons.chevron_right),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Um movimento ou compra no extrato.
+class _ItemExtrato {
+  final String dia;
+  final String busca;
+  final int valor;
+  final bool entrada;
+  final bool transferencia;
+  final Widget Function() linha;
+  const _ItemExtrato(this.dia, this.busca, this.valor, this.entrada,
+      this.transferencia, this.linha);
+}
+
+/// Tudo do mês, com busca e filtro, inclusive as compras no cartão.
+class _Extrato extends StatefulWidget {
+  final Armazem armazem;
+  final int mes;
+  final Widget Function(Movimento) linha;
+  const _Extrato(
+      {super.key,
+      required this.armazem,
+      required this.mes,
+      required this.linha});
+
+  @override
+  State<_Extrato> createState() => _ExtratoState();
+}
+
+class _ExtratoState extends State<_Extrato> {
+  final _busca = TextEditingController();
+  String _filtro = 'tudo';
+  bool _todos = false;
+
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  String _r(int v) => f.ocultar ? r'R$ ••••' : reais(v);
+
+  @override
+  void dispose() {
+    _busca.dispose();
+    super.dispose();
+  }
+
+  List<_ItemExtrato> _itens(Caixa x) {
+    final ate = _todos ? x.mesAtual : widget.mes;
+    bool dentro(String dia) => _todos
+        ? mesDaChave(dia) <= ate
+        : mesDaChave(dia) == widget.mes;
+    final out = <_ItemExtrato>[
+      for (final m in x.movimentosAte(ate))
+        if (dentro(m.dia))
+          _ItemExtrato(
+              m.dia,
+              '${m.descricao} ${m.categoria} ${m.lancamento?.nota ?? ''} '
+                  '${x.conta(m.contaId)?.nome ?? ''}',
+              m.valor,
+              m.valor > 0,
+              m.origem == Origem.transferencia,
+              () => widget.linha(m)),
+      for (final l in f.lancamentos)
+        if (l.cartaoId != null && dentro(l.dia))
+          _ItemExtrato(
+              l.dia,
+              '${l.descricao} ${l.categoria} ${l.nota} '
+                  '${x.cartao(l.cartaoId)?.nome ?? ''} cartão',
+              l.tipo == TipoLancamento.entrada ? l.valor : -l.valor,
+              l.tipo == TipoLancamento.entrada,
+              false,
+              () => _compra(l, x)),
+    ]..sort((a, b) => b.dia.compareTo(a.dia));
+    final q = _simples(_busca.text);
+    return [
+      for (final i in out)
+        if ((q.isEmpty || _simples('${i.busca} ${reais(i.valor.abs())}').contains(q)) &&
+            switch (_filtro) {
+              'entradas' => i.entrada && !i.transferencia,
+              'saidas' => !i.entrada && !i.transferencia,
+              'transferencias' => i.transferencia,
+              _ => true,
+            })
+          i,
+    ];
+  }
+
+  /// Minúsculas e sem acento, para a busca achar "cafe" e "Café".
+  static String _simples(String s) {
+    const de = 'áàâãéêíóôõúüç', para = 'aaaaeeiooouuc';
+    return s.trim().toLowerCase().split('').map((c) {
+      final i = de.indexOf(c);
+      return i < 0 ? c : para[i];
+    }).join();
+  }
+
+  Widget _compra(Lancamento l, Caixa x) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(iconeCategoria(l.categoria)),
+        title: Text(l.descricao),
+        subtitle: Text([
+          x.cartao(l.cartaoId)?.nome ?? 'Cartão',
+          if (l.parcelas > 1) 'em ${l.parcelas} vezes',
+        ].join(', ')),
+        trailing: Text(
+            l.tipo == TipoLancamento.entrada
+                ? '+ ${_r(l.valor)}'
+                : _r(-l.valor),
+            style:
+                const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        onTap: () => novoLancamento(context, widget.armazem, lancamento: l),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cores = Theme.of(context).colorScheme;
+    final itens = _itens(Caixa(f, DateTime.now()));
+    final linhas = <Object>[];
+    var dia = '';
+    for (final i in itens.take(400)) {
+      if (dia != i.dia) linhas.add(dia = i.dia);
+      linhas.add(i);
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+      itemCount: linhas.length + 1,
+      itemBuilder: (context, n) {
+        if (n == 0) return _cabeca(t, itens);
+        final o = linhas[n - 1];
+        if (o is String) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Text(diaFalado(o),
+                style: t.titleSmall?.copyWith(color: cores.primary)),
+          );
+        }
+        return (o as _ItemExtrato).linha();
+      },
+    );
+  }
+
+  Widget _cabeca(TextTheme t, List<_ItemExtrato> itens) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _busca,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Buscar por nome, categoria ou valor',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _busca.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Limpar busca',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(_busca.clear)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final e in const {
+                'tudo': 'Tudo',
+                'entradas': 'Entradas',
+                'saidas': 'Saídas',
+                'transferencias': 'Transferências',
+              }.entries)
+                ChoiceChip(
+                    showCheckmark: false,
+                    label: Text(e.value),
+                    selected: _filtro == e.key,
+                    onSelected: (_) => setState(() => _filtro = e.key)),
+              FilterChip(
+                  label: const Text('Todos os meses'),
+                  selected: _todos,
+                  onSelected: (v) => setState(() => _todos = v)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+              itens.isEmpty
+                  ? 'Nada encontrado.'
+                  : '${itens.length} ${itens.length == 1 ? 'movimento' : 'movimentos'}'
+                      '${itens.length > 400 ? ', mostrando os 400 mais novos' : ''}',
+              style: t.bodyLarge),
+        ],
       );
 }
 
@@ -408,6 +718,7 @@ class _TelaFaturaState extends State<TelaFatura> {
             final itens = x.itensFatura(c, _mes);
             final total = x.totalFatura(c, _mes);
             final aberto = x.abertoFatura(c, _mes);
+            final credito = x.credito(c, _mes);
             final antiga = _mes < c.desde;
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
@@ -423,6 +734,9 @@ class _TelaFaturaState extends State<TelaFatura> {
                     'vence ${diaFalado(_k(c.venceEm(_mes)))}',
                     textAlign: TextAlign.center,
                     style: t.bodyLarge),
+                if (credito > 0)
+                  Text('Crédito da fatura anterior: ${reais(credito)}',
+                      textAlign: TextAlign.center, style: t.titleMedium),
                 const SizedBox(height: 16),
                 if (antiga)
                   Text('Anterior ao cadastro do cartão: contada como paga.',
@@ -442,7 +756,7 @@ class _TelaFaturaState extends State<TelaFatura> {
                             origem: Origem.fatura,
                             mesRef: _mes,
                             cartao: c)),
-                    child: Text(aberto == total
+                    child: Text(aberto == total - credito && credito == 0
                         ? 'Pagar fatura'
                         : 'Pagar o restante: ${reais(aberto)}'),
                   )
@@ -459,7 +773,7 @@ class _TelaFaturaState extends State<TelaFatura> {
                     title: Text(i.descricao),
                     subtitle: Text([
                       diaCurto(i.dia),
-                      if (i.detalhe.isNotEmpty) 'parcela ${i.detalhe}',
+                      if (i.detalhe.isNotEmpty) i.detalhe,
                       if (i.fixa != null) 'todo mês',
                     ].join(', ')),
                     trailing: Text(reais(i.valor),
