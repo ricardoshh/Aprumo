@@ -1,0 +1,27 @@
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+*.iml
+.idea/
+
+# Assinatura: nunca publicar
+*.jks
+*.keystore
+key.properties
+
+# Só deste computador
+*.apk
+log_*.txt
+prints/
+capturas/
+ferramentas/pacote.tgz
+versao_0.1/
+_to_delete/
+*.bat
+ferramentas/prints.sh
+web/
+Claude outputs/
+NOVIDADES.md

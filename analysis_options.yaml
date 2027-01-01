@@ -1,0 +1,4 @@
+analyzer:
+  exclude:
+    - build/**
+    - versao_0.1/**

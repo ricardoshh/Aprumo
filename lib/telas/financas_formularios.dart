@@ -1,0 +1,931 @@
+import 'package:flutter/material.dart';
+
+import '../armazem.dart';
+import '../financas.dart';
+import '../modelos.dart';
+import '../widgets/comuns.dart';
+import 'financas.dart';
+import 'tarefas.dart' show SeletorMes;
+
+const nomesTipoConta = {
+  'corrente': 'Conta corrente',
+  'poupanca': 'Poupança',
+  'dinheiro': 'Dinheiro',
+  'investimento': 'Investimento',
+};
+
+IconData iconeConta(String t) => switch (t) {
+      'poupanca' => Icons.savings_outlined,
+      'dinheiro' => Icons.payments_outlined,
+      'investimento' => Icons.show_chart,
+      _ => Icons.account_balance_outlined,
+    };
+
+/// 1250 -> "12,50", para preencher campos.
+String _campo(int centavos) => reais(centavos).replaceFirst(r'R$ ', '');
+
+class CampoValor extends StatelessWidget {
+  final TextEditingController controle;
+  final String rotulo;
+  final String? erro;
+  final String? ajuda;
+  final bool foco;
+  const CampoValor(this.controle,
+      {super.key,
+      this.rotulo = 'Valor',
+      this.erro,
+      this.ajuda,
+      this.foco = false});
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controle,
+        autofocus: foco,
+        keyboardType:
+            const TextInputType.numberWithOptions(decimal: true, signed: true),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        decoration: InputDecoration(
+            labelText: rotulo,
+            prefixText: r'R$ ',
+            hintText: '0,00',
+            helperText: ajuda,
+            helperMaxLines: 3,
+            errorText: erro),
+      );
+}
+
+Widget _pagina(String titulo, List<Widget> filhos, {List<Widget>? acoes}) =>
+    Scaffold(
+      appBar: AppBar(title: Text(titulo), actions: acoes),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.all(20), children: filhos),
+      ),
+    );
+
+Widget _rotulo(BuildContext c, String s) => Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 4),
+      child: Text(s, style: Theme.of(c).textTheme.titleMedium),
+    );
+
+// ------------------------------------------------------------------- conta
+
+class FormConta extends StatefulWidget {
+  final Armazem armazem;
+  final Conta? conta;
+  const FormConta({super.key, required this.armazem, this.conta});
+
+  @override
+  State<FormConta> createState() => _FormContaState();
+}
+
+class _FormContaState extends State<FormConta> {
+  late final _nome = TextEditingController(text: widget.conta?.nome);
+  late final _saldo = TextEditingController(
+      text: widget.conta == null ? '' : _campo(_atual()));
+  late String _tipo = widget.conta?.tipo ?? 'corrente';
+  late bool _soma = widget.conta?.soma ?? true;
+  String? _erroNome, _erroSaldo;
+
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  int _atual() => Caixa(f, DateTime.now()).saldoConta(widget.conta!);
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    _saldo.dispose();
+    super.dispose();
+  }
+
+  void _salvar() {
+    final n = _nome.text.trim();
+    final s = _saldo.text.trim().isEmpty ? 0 : lerReais(_saldo.text);
+    setState(() {
+      _erroNome = n.isEmpty ? 'Dê um nome à conta.' : null;
+      _erroSaldo = s == null ? 'Exemplo: 1.250,00' : null;
+    });
+    if (n.isEmpty || s == null) return;
+    final c = widget.conta;
+    if (c == null) {
+      f.contas.add(Conta(
+          id: novoId(), nome: n, tipo: _tipo, saldoInicial: s, soma: _soma));
+    } else {
+      // Ajusta o ponto de partida para o saldo de hoje ficar como no banco.
+      c.saldoInicial += s - _atual();
+      c
+        ..nome = n
+        ..tipo = _tipo
+        ..soma = _soma;
+    }
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.conta;
+    final presa = c != null && Caixa(f, DateTime.now()).contaEmUso(c.id);
+    return _pagina(c == null ? 'Nova conta' : 'Conta', [
+      TextField(
+          controller: _nome,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+              labelText: 'Nome', hintText: 'Banco, carteira', errorText: _erroNome)),
+      _rotulo(context, 'Tipo'),
+      EscolhaUnica<String>(
+          opcoes: nomesTipoConta,
+          valor: _tipo,
+          aoMudar: (v) => setState(() => _tipo = v)),
+      const SizedBox(height: 16),
+      CampoValor(_saldo,
+          rotulo: 'Saldo hoje',
+          erro: _erroSaldo,
+          ajuda: 'O que o banco mostra agora. Pode ser negativo.'),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Somar no saldo geral'),
+        subtitle: const Text('Desligue para dinheiro que você não quer contar '
+            'no mês, como uma reserva.'),
+        value: _soma,
+        onChanged: (v) => setState(() => _soma = v),
+      ),
+      const SizedBox(height: 16),
+      FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+      if (c != null)
+        TextButton(
+          onPressed: presa
+              ? null
+              : () {
+                  f.contas.remove(c);
+                  widget.armazem.salvar();
+                  Navigator.of(context).pop();
+                },
+          child: Text(presa
+              ? 'Tem movimentos, não dá para apagar'
+              : 'Apagar conta'),
+        ),
+    ]);
+  }
+}
+
+// ------------------------------------------------------------------ cartão
+
+class FormCartao extends StatefulWidget {
+  final Armazem armazem;
+  final Cartao? cartao;
+  const FormCartao({super.key, required this.armazem, this.cartao});
+
+  @override
+  State<FormCartao> createState() => _FormCartaoState();
+}
+
+class _FormCartaoState extends State<FormCartao> {
+  late final _nome = TextEditingController(text: widget.cartao?.nome);
+  late final _limite = TextEditingController(
+      text: widget.cartao == null ? '' : _campo(widget.cartao!.limite));
+  late int _fecha = widget.cartao?.fecha ?? 3;
+  late int _vence = widget.cartao?.vence ?? 10;
+  late String _conta =
+      widget.cartao?.contaId ?? widget.armazem.dados.financas.contas.first.id;
+  String? _erroNome, _erroLimite;
+
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    _limite.dispose();
+    super.dispose();
+  }
+
+  void _salvar() {
+    final n = _nome.text.trim();
+    final l = lerReais(_limite.text);
+    setState(() {
+      _erroNome = n.isEmpty ? 'Dê um nome ao cartão.' : null;
+      _erroLimite = l == null || l < 0 ? 'Exemplo: 3.000,00' : null;
+    });
+    if (n.isEmpty || l == null || l < 0) return;
+    final c = widget.cartao;
+    if (c == null) {
+      // Controla a partir da primeira fatura que ainda não venceu.
+      final hoje = DateTime.now();
+      final m = mesDe(hoje);
+      final desde = diaNoMes(m, _vence).day >= hoje.day ? m : m + 1;
+      f.cartoes.add(Cartao(
+          id: novoId(),
+          nome: n,
+          limite: l,
+          fecha: _fecha,
+          vence: _vence,
+          contaId: _conta,
+          desde: desde));
+    } else {
+      c
+        ..nome = n
+        ..limite = l
+        ..fecha = _fecha
+        ..vence = _vence
+        ..contaId = _conta;
+    }
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  Widget _dia(String rotulo, int valor, ValueChanged<int> mudar) =>
+      DropdownMenu<int>(
+        label: Text(rotulo),
+        initialSelection: valor,
+        expandedInsets: EdgeInsets.zero,
+        menuHeight: 320,
+        dropdownMenuEntries: [
+          for (var d = 1; d <= 31; d++)
+            DropdownMenuEntry(value: d, label: 'Dia $d'),
+        ],
+        onSelected: (v) => setState(() => mudar(v ?? valor)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.cartao;
+    final preso = c != null && Caixa(f, DateTime.now()).cartaoEmUso(c.id);
+    return _pagina(c == null ? 'Novo cartão' : 'Cartão', [
+      TextField(
+          controller: _nome,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(labelText: 'Nome', errorText: _erroNome)),
+      const SizedBox(height: 16),
+      CampoValor(_limite, rotulo: 'Limite total', erro: _erroLimite),
+      const SizedBox(height: 20),
+      Row(
+        children: [
+          Expanded(child: _dia('Fecha', _fecha, (v) => _fecha = v)),
+          const SizedBox(width: 12),
+          Expanded(child: _dia('Vence', _vence, (v) => _vence = v)),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const Text('Compras a partir do dia do fechamento caem na fatura '
+          'seguinte.'),
+      _rotulo(context, 'Conta que paga a fatura'),
+      EscolhaUnica<String>(
+          opcoes: {for (final x in f.contas) x.id: x.nome},
+          valor: _conta,
+          aoMudar: (v) => setState(() => _conta = v)),
+      const SizedBox(height: 16),
+      if (c == null)
+        const Text('Tem compra parcelada em andamento? Depois de salvar, '
+            'lance com o valor total e a data original: o app calcula em que '
+            'parcela está.'),
+      const SizedBox(height: 20),
+      FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+      if (c != null)
+        TextButton(
+          onPressed: preso
+              ? null
+              : () {
+                  f.cartoes.remove(c);
+                  widget.armazem.salvar();
+                  Navigator.of(context)
+                    ..pop()
+                    ..pop();
+                },
+          child: Text(
+              preso ? 'Tem compras, não dá para apagar' : 'Apagar cartão'),
+        ),
+    ]);
+  }
+}
+
+// ------------------------------------------------- origem: conta ou cartão
+
+class _Origem extends StatelessWidget {
+  final DadosFinanceiros f;
+  final String? contaId;
+  final String? cartaoId;
+  final bool cartoes;
+  final void Function(String? conta, String? cartao) aoMudar;
+  const _Origem(
+      {required this.f,
+      required this.contaId,
+      required this.cartaoId,
+      required this.cartoes,
+      required this.aoMudar});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final c in f.contas)
+            ChoiceChip(
+                avatar: Icon(iconeConta(c.tipo), size: 18),
+                showCheckmark: false,
+                label: Text(c.nome),
+                selected: contaId == c.id,
+                onSelected: (_) => aoMudar(c.id, null)),
+          if (cartoes)
+            for (final c in f.cartoes)
+              ChoiceChip(
+                  avatar: const Icon(Icons.credit_card, size: 18),
+                  showCheckmark: false,
+                  label: Text(c.nome),
+                  selected: cartaoId == c.id,
+                  onSelected: (_) => aoMudar(null, c.id)),
+        ],
+      );
+}
+
+Widget _categorias(
+        bool entrada, String valor, ValueChanged<String> aoMudar) =>
+    EscolhaUnica<String>(
+      opcoes: {
+        for (final c in iconesCategoria.keys)
+          if (c != 'Cartão' &&
+              (c == 'Outros' ||
+                  entrada == (c == 'Salário' || c == 'Renda extra')))
+            c: c,
+      },
+      valor: valor,
+      aoMudar: aoMudar,
+    );
+
+// -------------------------------------------------------------- lançamento
+
+Future<void> novoLancamento(BuildContext context, Armazem armazem,
+        {Lancamento? lancamento, String? cartaoId}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => FormLancamento(
+            armazem: armazem, lancamento: lancamento, cartaoId: cartaoId)));
+
+class FormLancamento extends StatefulWidget {
+  final Armazem armazem;
+  final Lancamento? lancamento;
+  final String? cartaoId;
+  const FormLancamento(
+      {super.key, required this.armazem, this.lancamento, this.cartaoId});
+
+  @override
+  State<FormLancamento> createState() => _FormLancamentoState();
+}
+
+class _FormLancamentoState extends State<FormLancamento> {
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  Lancamento? get l => widget.lancamento;
+
+  late TipoLancamento _tipo = l?.tipo ?? TipoLancamento.saida;
+  late final _valor =
+      TextEditingController(text: l == null ? '' : _campo(l!.valor));
+  late final _desc = TextEditingController(text: l?.descricao);
+  late String _cat = l?.categoria ?? 'Outros';
+  late String? _cartao = l?.cartaoId ?? widget.cartaoId;
+  late String? _conta =
+      l?.contaId ?? (_cartao == null ? f.contas.first.id : null);
+  late String? _destino = l?.destinoId;
+  late String _dia = l?.dia ?? chaveDia(DateTime.now());
+  late int _parcelas = l?.parcelas ?? 1;
+  late bool _pago = l?.pago ?? true;
+  String? _erroValor, _erroDestino;
+
+  @override
+  void dispose() {
+    _valor.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  void _salvar() {
+    final v = lerReais(_valor.text);
+    final transf = _tipo == TipoLancamento.transferencia;
+    setState(() {
+      _erroValor = v == null || v <= 0 ? 'Exemplo: 45,90' : null;
+      _erroDestino = transf && (_destino == null || _destino == _conta)
+          ? 'Escolha outra conta para receber.'
+          : null;
+    });
+    if (_erroValor != null || _erroDestino != null) return;
+    final n = l ??
+        Lancamento(
+            id: novoId(), tipo: _tipo, descricao: '', valor: v!, dia: _dia);
+    n
+      ..tipo = _tipo
+      ..valor = v!
+      ..descricao = _desc.text.trim().isNotEmpty
+          ? _desc.text.trim()
+          : (transf ? 'Transferência' : _cat)
+      ..dia = _dia
+      ..categoria = transf ? 'Outros' : _cat
+      ..contaId = _conta
+      ..cartaoId = transf ? null : _cartao
+      ..destinoId = transf ? _destino : null
+      ..parcelas = _cartao != null && !transf ? _parcelas : 1
+      // Data futura nunca conta como feita.
+      ..pago = _pago && _dia.compareTo(chaveDia(DateTime.now())) <= 0;
+    if (l == null) f.lancamentos.add(n);
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final transf = _tipo == TipoLancamento.transferencia;
+    final entrada = _tipo == TipoLancamento.entrada;
+    final v = lerReais(_valor.text) ?? 0;
+    final futuro = _dia.compareTo(chaveDia(DateTime.now())) > 0;
+    final c = Caixa(f, DateTime.now()).cartao(_cartao);
+    return _pagina(l == null ? 'Lançar' : 'Lançamento', [
+      SegmentedButton<TipoLancamento>(
+        showSelectedIcon: false,
+        segments: [
+          const ButtonSegment(value: TipoLancamento.saida, label: Text('Saída')),
+          const ButtonSegment(
+              value: TipoLancamento.entrada, label: Text('Entrada')),
+          if (f.contas.length > 1)
+            const ButtonSegment(
+                value: TipoLancamento.transferencia, label: Text('Transferir')),
+        ],
+        selected: {_tipo},
+        onSelectionChanged: (s) => setState(() {
+          _tipo = s.first;
+          _cat = 'Outros';
+          if (_tipo == TipoLancamento.transferencia) {
+            _cartao = null;
+            _conta ??= f.contas.first.id;
+          }
+        }),
+      ),
+      const SizedBox(height: 16),
+      CampoValor(_valor,
+          foco: l == null,
+          rotulo: _cartao != null && _parcelas > 1 ? 'Valor total' : 'Valor',
+          erro: _erroValor),
+      const SizedBox(height: 12),
+      TextField(
+          controller: _desc,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Descrição')),
+      _rotulo(context, transf ? 'De' : (entrada ? 'Entra em' : 'Pago com')),
+      _Origem(
+          f: f,
+          contaId: _conta,
+          cartaoId: _cartao,
+          cartoes: !transf,
+          aoMudar: (a, b) => setState(() {
+                _conta = a;
+                _cartao = b;
+              })),
+      if (transf) ...[
+        _rotulo(context, 'Para'),
+        _Origem(
+            f: f,
+            contaId: _destino,
+            cartaoId: null,
+            cartoes: false,
+            aoMudar: (a, _) => setState(() => _destino = a)),
+        if (_erroDestino != null)
+          Text(_erroDestino!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ] else ...[
+        _rotulo(context, 'Categoria'),
+        _categorias(entrada, _cat, (x) => setState(() => _cat = x)),
+      ],
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.event),
+        title: Text(diaFalado(_dia)),
+        subtitle: Text(c == null
+            ? 'Data'
+            : 'Cai na fatura de '
+                '${nomeDoMes(c.faturaDe(DateTime.parse(_dia))).toLowerCase()}'),
+        trailing: const Text('Mudar'),
+        onTap: () async {
+          final d = await escolherDia(context, DateTime.parse(_dia));
+          if (d != null) setState(() => _dia = chaveDia(d));
+        },
+      ),
+      if (_cartao != null && !transf && !entrada)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.splitscreen),
+          title: Text(_parcelas == 1 ? 'À vista' : 'Em $_parcelas vezes'),
+          subtitle: _parcelas > 1 && v > 0
+              ? Text('Cerca de ${reais(v ~/ _parcelas)} por mês')
+              : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton.outlined(
+                  tooltip: 'Menos parcelas',
+                  onPressed: _parcelas > 1
+                      ? () => setState(() => _parcelas--)
+                      : null,
+                  icon: const Icon(Icons.remove)),
+              IconButton.outlined(
+                  tooltip: 'Mais parcelas',
+                  onPressed: _parcelas < 48
+                      ? () => setState(() => _parcelas++)
+                      : null,
+                  icon: const Icon(Icons.add)),
+            ],
+          ),
+        ),
+      if (_cartao == null)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(entrada ? 'Já recebi' : 'Já foi feito'),
+          subtitle: futuro ? const Text('Data futura: fica como previsto') : null,
+          value: _pago && !futuro,
+          onChanged: futuro ? null : (x) => setState(() => _pago = x),
+        ),
+      const SizedBox(height: 16),
+      FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+      if (l == null)
+        TextButton(
+          onPressed: () => Navigator.of(context).pushReplacement(
+              MaterialPageRoute<void>(
+                  builder: (_) => FormFixa(armazem: widget.armazem))),
+          child: const Text('Repete todo mês? Cadastre como fixa'),
+        )
+      else
+        TextButton(
+          onPressed: () async {
+            final nav = Navigator.of(context);
+            if (!await confirmar(
+                context,
+                'Apagar lançamento?',
+                l!.parcelas > 1
+                    ? 'Todas as ${l!.parcelas} parcelas serão apagadas.'
+                    : 'O saldo será recalculado.',
+                'Apagar')) {
+              return;
+            }
+            f.lancamentos.remove(l);
+            await widget.armazem.salvar();
+            nav.pop();
+          },
+          child: const Text('Apagar lançamento'),
+        ),
+    ]);
+  }
+}
+
+// -------------------------------------------------------------------- fixa
+
+class FormFixa extends StatefulWidget {
+  final Armazem armazem;
+  final Fixa? fixa;
+  const FormFixa({super.key, required this.armazem, this.fixa});
+
+  @override
+  State<FormFixa> createState() => _FormFixaState();
+}
+
+class _FormFixaState extends State<FormFixa> {
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  Fixa? get x => widget.fixa;
+
+  /// 'saida', 'entrada' ou 'emprestimo'.
+  late String _tipo = x == null
+      ? 'saida'
+      : x!.entrada
+          ? 'entrada'
+          : (x!.totalParcelas > 0 ? 'emprestimo' : 'saida');
+  late final _valor =
+      TextEditingController(text: x == null ? '' : _campo(x!.valor));
+  late final _desc = TextEditingController(text: x?.descricao);
+  late final _total = TextEditingController(
+      text: x == null || x!.totalParcelas == 0 ? '' : '${x!.totalParcelas}');
+  late final _pagas = TextEditingController(
+      text: x == null || x!.totalParcelas == 0 ? '' : '${x!.jaPagas}');
+  late String _cat = x?.categoria ?? 'Outros';
+  late String? _conta =
+      x?.contaId ?? (x?.cartaoId == null ? f.contas.first.id : null);
+  late String? _cartao = x?.cartaoId;
+  late int _dia = x?.diaDoMes ?? 5;
+  late int _inicio = x?.inicio ?? _proximo(5);
+  String? _erroValor, _erroDesc, _erroParcelas;
+
+  /// Se o dia já passou neste mês, começa no próximo.
+  int _proximo(int dia) {
+    final h = DateTime.now();
+    return dia >= h.day ? mesDe(h) : mesDe(h) + 1;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_valor, _desc, _total, _pagas]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _salvar() {
+    final v = lerReais(_valor.text);
+    final emp = _tipo == 'emprestimo';
+    final total = emp ? int.tryParse(_total.text.trim()) : 0;
+    final pagas =
+        emp ? int.tryParse(_pagas.text.trim().isEmpty ? '0' : _pagas.text.trim()) : 0;
+    setState(() {
+      _erroValor = v == null || v <= 0 ? 'Exemplo: 120,00' : null;
+      _erroDesc = _desc.text.trim().isEmpty ? 'Escreva o que é.' : null;
+      _erroParcelas = emp &&
+              (total == null ||
+                  pagas == null ||
+                  total < 1 ||
+                  total > 600 ||
+                  pagas < 0 ||
+                  pagas >= total)
+          ? 'Confira o total e quantas já pagou.'
+          : null;
+    });
+    if (_erroValor != null || _erroDesc != null || _erroParcelas != null) {
+      return;
+    }
+    final n = x ??
+        Fixa(
+            id: novoId(),
+            entrada: false,
+            descricao: '',
+            valor: v!,
+            diaDoMes: _dia,
+            inicio: _inicio);
+    n
+      ..entrada = _tipo == 'entrada'
+      ..descricao = _desc.text.trim()
+      ..valor = v!
+      ..diaDoMes = _dia
+      ..categoria = emp && _cat == 'Outros' ? 'Empréstimos' : _cat
+      ..contaId = _conta
+      ..cartaoId = _cartao
+      ..inicio = _inicio
+      ..totalParcelas = total!
+      ..jaPagas = pagas!;
+    if (emp) {
+      n.fim = _inicio + total - pagas - 1;
+    } else if (x != null && widget.fixa!.totalParcelas > 0) {
+      n.fim = null;
+    }
+    if (x == null) f.fixas.add(n);
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entrada = _tipo == 'entrada';
+    final emp = _tipo == 'emprestimo';
+    final atual = mesDe(DateTime.now());
+    final encerrada = x?.fim != null && x!.totalParcelas == 0;
+    return _pagina(x == null ? 'Nova fixa' : 'Fixa', [
+      EscolhaUnica<String>(
+        opcoes: const {
+          'saida': 'Conta ou assinatura',
+          'entrada': 'Salário ou renda',
+          'emprestimo': 'Empréstimo',
+        },
+        valor: _tipo,
+        aoMudar: (v) => setState(() {
+          _tipo = v;
+          _cat = v == 'entrada' ? 'Salário' : 'Outros';
+          if (v == 'entrada') {
+            _cartao = null;
+            _conta ??= f.contas.first.id;
+          }
+        }),
+      ),
+      const SizedBox(height: 16),
+      TextField(
+          controller: _desc,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(labelText: 'Nome', errorText: _erroDesc)),
+      const SizedBox(height: 12),
+      CampoValor(_valor,
+          rotulo: emp ? 'Valor da parcela' : 'Valor por mês',
+          erro: _erroValor,
+          ajuda: 'Se varia, ponha uma média. Ao pagar, você confirma o valor '
+              'certo daquele mês.'),
+      if (emp) ...[
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextField(
+                  controller: _total,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: 'Total de parcelas',
+                      errorText: _erroParcelas,
+                      errorMaxLines: 3)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                  controller: _pagas,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Já pagas')),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 16),
+      DropdownMenu<int>(
+        label: Text(entrada ? 'Dia que recebe' : 'Dia do vencimento'),
+        initialSelection: _dia,
+        expandedInsets: EdgeInsets.zero,
+        menuHeight: 320,
+        dropdownMenuEntries: [
+          for (var d = 1; d <= 31; d++)
+            DropdownMenuEntry(value: d, label: 'Dia $d'),
+        ],
+        onSelected: (v) => setState(() {
+          _dia = v ?? _dia;
+          if (x == null) _inicio = _proximo(_dia);
+        }),
+      ),
+      _rotulo(context,
+          emp ? 'Mês da próxima parcela a pagar' : 'Começa a contar em'),
+      if (x == null)
+        SeletorMes(mes: _inicio, aoMudar: (m) => setState(() => _inicio = m))
+      else
+        Text(nomeDoMes(_inicio)),
+      _rotulo(context, entrada ? 'Entra em' : 'Pago com'),
+      _Origem(
+          f: f,
+          contaId: _conta,
+          cartaoId: _cartao,
+          cartoes: !entrada,
+          aoMudar: (a, b) => setState(() {
+                _conta = a;
+                _cartao = b;
+              })),
+      _rotulo(context, 'Categoria'),
+      _categorias(entrada, _cat, (v) => setState(() => _cat = v)),
+      const SizedBox(height: 24),
+      FilledButton(onPressed: _salvar, child: const Text('Salvar')),
+      if (x != null && x!.totalParcelas == 0)
+        TextButton(
+          onPressed: () {
+            // Vale até o último mês pago, ou até o mês passado.
+            final pagos = x!.pagos.keys;
+            final ultimo = pagos.isEmpty
+                ? atual - 1
+                : pagos.reduce((a, b) => a > b ? a : b);
+            x!.fim = encerrada ? null : (ultimo >= atual ? ultimo : atual - 1);
+            widget.armazem.salvar();
+            Navigator.of(context).pop();
+          },
+          child: Text(encerrada ? 'Reativar' : 'Encerrar (mantém o histórico)'),
+        ),
+      if (x != null)
+        TextButton(
+          onPressed: () async {
+            final nav = Navigator.of(context);
+            if (!await confirmar(
+                context,
+                'Apagar de vez?',
+                'Os pagamentos já feitos também somem e o saldo muda. Para só '
+                    'parar de contar, use Encerrar.',
+                'Apagar')) {
+              return;
+            }
+            f.fixas.remove(x);
+            await widget.armazem.salvar();
+            nav.pop();
+          },
+          child: const Text('Apagar'),
+        ),
+    ]);
+  }
+}
+
+// ------------------------------------------------------- pagar e desfazer
+
+Future<void> acoesMovimento(
+    BuildContext context, Armazem armazem, Movimento m) async {
+  // Lançamento comum abre direto para editar.
+  if (m.lancamento != null && m.feito) {
+    return novoLancamento(context, armazem, lancamento: m.lancamento);
+  }
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _AcoesMovimento(armazem: armazem, m: m),
+  );
+}
+
+class _AcoesMovimento extends StatefulWidget {
+  final Armazem armazem;
+  final Movimento m;
+  const _AcoesMovimento({required this.armazem, required this.m});
+
+  @override
+  State<_AcoesMovimento> createState() => _AcoesMovimentoState();
+}
+
+class _AcoesMovimentoState extends State<_AcoesMovimento> {
+  Movimento get m => widget.m;
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  late final _valor = TextEditingController(text: _campo(m.valor.abs()));
+  late String _conta = m.contaId;
+  String? _erro;
+
+  @override
+  void dispose() {
+    _valor.dispose();
+    super.dispose();
+  }
+
+  void _fim() {
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final x = Caixa(f, DateTime.now());
+    final entrada = m.valor > 0;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            24, 0, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(m.descricao, style: t.headlineSmall),
+            Text([
+              if (m.detalhe.isNotEmpty) 'Parcela ${m.detalhe}',
+              '${m.feito ? 'Feito em' : 'Previsto para'} ${diaFalado(m.dia)}',
+            ].join('. ')),
+            const SizedBox(height: 16),
+            if (m.feito) ...[
+              Text(reais(m.valor), style: t.headlineMedium),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                  onPressed: () {
+                    x.desfazer(m);
+                    _fim();
+                  },
+                  child: const Text('Desfazer, ainda não foi pago')),
+            ] else ...[
+              CampoValor(_valor,
+                  rotulo: entrada ? 'Valor recebido' : 'Valor pago',
+                  erro: _erro,
+                  ajuda: m.origem == Origem.fatura
+                      ? 'Pagando menos, o restante continua em aberto. Juros, '
+                          'lance como uma compra.'
+                      : null),
+              _rotulo(context, entrada ? 'Entrou em' : 'Saiu de'),
+              _Origem(
+                  f: f,
+                  contaId: _conta,
+                  cartaoId: null,
+                  cartoes: false,
+                  aoMudar: (a, _) => setState(() => _conta = a!)),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () {
+                  final v = lerReais(_valor.text);
+                  if (v == null || v <= 0) {
+                    setState(() => _erro = 'Exemplo: 120,00');
+                    return;
+                  }
+                  x.pagar(m, valor: v, contaId: _conta);
+                  _fim();
+                },
+                child: Text(entrada ? 'Recebi hoje' : 'Paguei hoje'),
+              ),
+              if (m.fixa != null)
+                TextButton(
+                    onPressed: () {
+                      m.fixa!.pulados.add(m.mesRef);
+                      _fim();
+                    },
+                    child: const Text('Pular só este mês')),
+            ],
+            if (m.fixa != null)
+              TextButton(
+                  onPressed: () {
+                    final nav = Navigator.of(context)..pop();
+                    nav.push(MaterialPageRoute<void>(
+                        builder: (_) => FormFixa(
+                            armazem: widget.armazem, fixa: m.fixa)));
+                  },
+                  child: const Text('Editar fixa')),
+            if (m.lancamento != null)
+              TextButton(
+                  onPressed: () {
+                    final nav = Navigator.of(context)..pop();
+                    nav.push(MaterialPageRoute<void>(
+                        builder: (_) => FormLancamento(
+                            armazem: widget.armazem,
+                            lancamento: m.lancamento)));
+                  },
+                  child: const Text('Editar lançamento')),
+          ],
+        ),
+      ),
+    );
+  }
+}

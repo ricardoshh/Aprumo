@@ -1,0 +1,248 @@
+// Gera uma imagem de cada tela, com dados de exemplo. Não toca nos seus dados.
+// flutter test ferramentas/capturas_test.dart --update-goldens
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:aprumo/armazem.dart';
+import 'package:aprumo/financas.dart';
+import 'package:aprumo/main.dart';
+import 'package:aprumo/modelos.dart';
+import 'package:aprumo/telas/financas.dart';
+import 'package:aprumo/telas/financas_formularios.dart';
+import 'package:aprumo/telas/treino_guiado.dart';
+import 'package:aprumo/telas/trilha.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _fontes() async {
+  final raiz = Platform.environment['FLUTTER_ROOT'] ?? r'C:\src\flutter';
+  final pasta = '$raiz/bin/cache/artifacts/material_fonts';
+  Future<ByteData> ler(String n) async =>
+      ByteData.sublistView(await File('$pasta/$n').readAsBytes());
+  final r = FontLoader('Roboto');
+  for (final n in ['Regular', 'Medium', 'Bold', 'Black']) {
+    r.addFont(ler('Roboto-$n.ttf'));
+  }
+  await r.load();
+  await (FontLoader('MaterialIcons')..addFont(ler('MaterialIcons-Regular.otf')))
+      .load();
+}
+
+Future<Armazem> _exemplo() async {
+  SharedPreferences.setMockInitialValues({});
+  final a = await Armazem.abrir();
+  final hoje = DateTime.now();
+  final inicio = maisDias(hoje, -40);
+  await a.criarPerfil(
+    Perfil(
+      nome: 'Ana',
+      nascimento: '1995-03-10',
+      alturaCm: 170,
+      equipamentos: {'rua', 'barra'},
+      restricoes: {},
+      alertaMedico: false,
+      plano: {
+        for (var i = 1; i <= 7; i++)
+          i: {TipoTreino.academia, if (i.isOdd) TipoTreino.corrida},
+      },
+      minutos: 45,
+      criadoEm: chaveDia(inicio),
+    ),
+    70,
+    Avaliacao(
+        dia: chaveDia(inicio),
+        corridaMin: 8,
+        flexoes: 12,
+        barras: 2,
+        agachamentos: 25,
+        pranchaSeg: 40),
+  );
+  final m = a.motor;
+  for (var i = 40; i >= 1; i -= 2) {
+    final dia = maisDias(hoje, -i);
+    for (final tipo in [
+      if (i % 4 == 0) TipoTreino.calistenia else TipoTreino.academia,
+      if (i % 6 == 0) TipoTreino.corrida,
+    ]) {
+      final t = m.montar(tipo, dia);
+      final corrida = tipo == TipoTreino.corrida;
+      m.registrar(
+        treino: t,
+        feitos: [for (final p in t.passos) p.alvo],
+        cargas: [for (final p in t.passos) p.kg == 0 ? 20.0 : p.kg],
+        minutos: t.minutos,
+        esforco: 7,
+        dores: const [],
+        percurso: corrida
+            ? Percurso(
+                km: 3.2 + (40 - i) / 20,
+                parciais: [400 - i, 390, 395 - i],
+                pontos: '-3.10,-60.02;-3.101,-60.021;-3.103,-60.02;'
+                    '-3.104,-60.017;-3.102,-60.015;-3.10,-60.018')
+            : const Percurso(),
+        agora: dia,
+      );
+    }
+    a.dados.pesos.add(Peso(chaveDia(dia), 70 - (40 - i) / 14));
+  }
+  a.dados.diario[chaveDia(hoje)] = Diario(sono: 3, copos: 5);
+  for (final i in [30, 1]) {
+    a.dados.medidas.add(Medida(
+        chaveDia(maisDias(hoje, -i)), {'Cintura': 80 + i / 15, 'Braço': 30}));
+  }
+  final mes = chaveDia(hoje).substring(0, 7);
+  a.dados.metas.addAll([
+    Meta(id: 'x', titulo: 'Organizar os estudos', mes: mes),
+    Meta(id: 'y', titulo: 'Trocar o notebook', mes: mes),
+  ]);
+  a.dados.tarefas.addAll([
+    Tarefa(id: '1', titulo: 'Comprar caderno', dia: chaveDia(hoje), metaId: 'x',
+        feitas: [chaveDia(hoje)]),
+    Tarefa(id: '2', titulo: 'Montar cronograma', dia: chaveDia(hoje),
+        metaId: 'x'),
+    Tarefa(id: '3', titulo: 'Ligar para o dentista',
+        dia: chaveDia(maisDias(hoje, -2))),
+    Tarefa(id: '4', titulo: 'Ler 10 páginas', dia: chaveDia(hoje),
+        repete: 'diaria'),
+  ]);
+  final n = mesDe(hoje);
+  final f = a.dados.financas;
+  f.contas.addAll([
+    Conta(id: 'c', nome: 'Banco', saldoInicial: 185000),
+    Conta(id: 'p', nome: 'Reserva', tipo: 'poupanca', saldoInicial: 120000,
+        soma: false),
+  ]);
+  f.cartoes.add(Cartao(
+      id: 'k', nome: 'Cartão azul', limite: 400000, fecha: 3, vence: 10,
+      contaId: 'c', desde: n));
+  f.fixas.addAll([
+    Fixa(id: 's', entrada: true, descricao: 'Salário', valor: 320000,
+        diaDoMes: 5, categoria: 'Salário', contaId: 'c', inicio: n),
+    Fixa(id: 'a', entrada: false, descricao: 'Aluguel', valor: 110000,
+        diaDoMes: 10, categoria: 'Moradia', contaId: 'c', inicio: n),
+    Fixa(id: 'e', entrada: false, descricao: 'Empréstimo', valor: 38000,
+        diaDoMes: 15, categoria: 'Empréstimos', contaId: 'c', inicio: n,
+        totalParcelas: 24, jaPagas: 9, fim: n + 14),
+    Fixa(id: 'n', entrada: false, descricao: 'Streaming', valor: 3990,
+        diaDoMes: 20, categoria: 'Assinaturas', cartaoId: 'k', inicio: n - 1),
+  ]);
+  f.lancamentos.addAll([
+    Lancamento(id: 'l1', tipo: TipoLancamento.saida, descricao: 'Geladeira',
+        valor: 240000, dia: chaveDia(maisDias(hoje, -20)), cartaoId: 'k',
+        categoria: 'Moradia', parcelas: 10),
+    Lancamento(id: 'l2', tipo: TipoLancamento.saida, descricao: 'Mercado',
+        valor: 18750, dia: chaveDia(hoje), contaId: 'c',
+        categoria: 'Mercado'),
+  ]);
+  await a.salvar();
+  return a;
+}
+
+void main() {
+  setUpAll(_fontes);
+  late Armazem a;
+  setUp(() async {
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    a = await _exemplo();
+  });
+
+  Future<void> abrir(WidgetTester t, {double altura = 1700}) async {
+    t.view.devicePixelRatio = 1.5;
+    t.view.physicalSize = Size(412 * 1.5, altura * 1.5);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> foto(WidgetTester t, String n) => expectLater(
+      find.byType(MaterialApp), matchesGoldenFile('../capturas/$n.png'));
+
+  Future<void> aba(WidgetTester t, String n) async {
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text(n)));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> ir(WidgetTester t, Widget w) async {
+    t.state<NavigatorState>(find.byType(Navigator).first).push(
+        MaterialPageRoute<void>(builder: (_) => w));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+  }
+
+  testWidgets('hoje', (t) async {
+    await abrir(t, altura: 2100);
+    await foto(t, '01_hoje');
+  });
+  testWidgets('treino', (t) async {
+    await abrir(t, altura: 1500);
+    await aba(t, 'Treino');
+    await foto(t, '02_evolucao');
+    for (final (i, n) in ['Recordes', 'Corpo', 'Exercícios'].indexed) {
+      await t.tap(find.descendant(
+          of: find.byType(TabBar), matching: find.text(n)));
+      await t.pumpAndSettle();
+      await foto(t, '0${i + 3}_${n.toLowerCase().replaceAll('í', 'i')}');
+    }
+  });
+  testWidgets('tarefas', (t) async {
+    await abrir(t, altura: 1100);
+    await aba(t, 'Tarefas');
+    await foto(t, '06_tarefas');
+    await t.tap(find.text('Metas'));
+    await t.pumpAndSettle();
+    await foto(t, '07_metas');
+  });
+  testWidgets('finanças', (t) async {
+    await abrir(t, altura: 2300);
+    await aba(t, 'Finanças');
+    await foto(t, '08_financas');
+    await t.tap(find.byTooltip('Próximo mês'));
+    await t.pumpAndSettle();
+    await foto(t, '09_financas_mes_seguinte');
+  });
+  testWidgets('telas de finanças', (t) async {
+    await abrir(t, altura: 1200);
+    final c = a.dados.financas.cartoes.first;
+    await ir(t, TelaFatura(armazem: a, cartao: c, mes: c.desde + 1));
+    await foto(t, '10_fatura');
+    await ir(t, FormLancamento(armazem: a, cartaoId: 'k'));
+    await foto(t, '11_lancar');
+    await ir(t, FormFixa(armazem: a, fixa: a.dados.financas.fixas[2]));
+    await foto(t, '12_emprestimo');
+    await ir(t, TelaFixas(armazem: a));
+    await foto(t, '13_fixas');
+    await ir(t, FormCartao(armazem: a));
+    await foto(t, '14_cartao');
+  });
+  testWidgets('treino guiado e trilha', (t) async {
+    await abrir(t, altura: 1000);
+    await ir(t, TelaTrilha(armazem: a));
+    await foto(t, '15_trilha');
+    await ir(
+        t,
+        TelaTreinoGuiado(
+            armazem: a,
+            treino: a.motor.montar(TipoTreino.academia, DateTime.now())));
+    await t.tap(find.text('Pular'));
+    await t.pump(const Duration(milliseconds: 300));
+    await foto(t, '16_guiado');
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('perfil e escuro', (t) async {
+    await abrir(t, altura: 2600);
+    await aba(t, 'Perfil');
+    await foto(t, '17_perfil');
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+    await t.pumpAndSettle();
+    await aba(t, 'Finanças');
+    await foto(t, '18_escuro_financas');
+    await aba(t, 'Hoje');
+    await foto(t, '19_escuro_hoje');
+  });
+}

@@ -1,0 +1,128 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import 'config.dart';
+import 'financas.dart';
+import 'modelos.dart';
+import 'motor.dart';
+
+/// Situação do GPS durante a corrida.
+class EstadoGps {
+  final bool ativo;
+  final double km;
+
+  /// Erro em metros; negativo = ainda sem sinal.
+  final double precisao;
+
+  /// Segundos por quilômetro agora; 0 = parado ou sem dado.
+  final double ritmoAtual;
+  final Percurso percurso;
+  const EstadoGps(
+      this.ativo, this.km, this.precisao, this.ritmoAtual, this.percurso);
+
+  bool get temSinal => precisao >= 0 && precisao <= 30;
+}
+
+/// Ponte com o Android. Desligada nos testes e fora do Android.
+class Nativo {
+  static bool ligado = false;
+  static const _canal = MethodChannel('aprumo/nativo');
+
+  static Future<T?> _chamar<T>(String m, [Map<String, dynamic>? a]) async {
+    if (!ligado) return null;
+    try {
+      return await _canal.invokeMethod<T>(m, a);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Anota os próximos 14 dias para o lembrete e o widget.
+  static Future<void> sincronizar(Motor m) async {
+    if (!ligado || m.d.perfil == null) return;
+    final hoje = DateTime.now();
+    final seq = m.sequencia(hoje);
+    const nomes = {
+      TipoTreino.calistenia: 'Calistenia',
+      TipoTreino.academia: 'Academia',
+      TipoTreino.corrida: 'Corrida',
+      TipoTreino.recuperacao: 'Mobilidade',
+    };
+    final caixa = Caixa(m.d.financas, hoje);
+    final vencer = caixa.aVencer(14);
+    final agenda = <String, dynamic>{};
+    for (var i = 0; i < 14; i++) {
+      final dia = maisDias(hoje, i);
+      final tipos = m.tiposDoDia(dia);
+      final feitos = m.feitosEm(dia);
+      final faltam = tipos.where((t) => !feitos.contains(t));
+      final k = chaveDia(dia);
+      agenda[k] = {
+        'treino': (faltam.isEmpty ? tipos : faltam)
+            .map((t) => nomes[t])
+            .join(' e '),
+        'feito': tipos.isNotEmpty && faltam.isEmpty,
+        'tarefas': m.tarefasDo(dia).where((t) => !t.feitas.contains(k)).length +
+            (i == 0 ? m.atrasadas(hoje).length : 0),
+        'contas': vencer
+            .where((x) => i == 0 ? x.dia.compareTo(k) <= 0 : x.dia == k)
+            .length,
+        'sequencia': i <= 1 ? seq : 0,
+      };
+    }
+    await _chamar<void>('sincronizar', {
+      'agenda': jsonEncode(agenda),
+      'lembrete': m.p.lembrete,
+      'minuto': m.p.lembreteMin,
+      'repo': repositorioGitHub,
+      'atualizar': m.p.atualizarSozinho,
+    });
+  }
+
+  static Future<bool> pedirNotificacao() async =>
+      await _chamar<bool>('pedirNotificacao') ?? false;
+
+  /// Devolve onde gravou, ou null se não conseguiu.
+  static Future<String?> backup(String texto) =>
+      _chamar<String>('backup', {'texto': texto});
+
+  static Future<String?> abrirBackup() => _chamar<String>('abrirBackup');
+
+  static Future<String?> pastaFotos() => _chamar<String>('pastaFotos');
+
+  static Future<String?> versao() => _chamar<String>('versao');
+  static Future<bool> podeInstalar() async =>
+      await _chamar<bool>('podeInstalar') ?? false;
+  static Future<void> liberarInstalacao() => _chamar<void>('liberarInstalacao');
+
+  /// Versão nova, "" se já está na última, null se não conseguiu consultar.
+  static Future<String?> procurarVersao() => _chamar<String>('procurarVersao');
+  static Future<String?> atualizar() => _chamar<String>('atualizar');
+
+  static Future<bool> gpsPermissao() async =>
+      await _chamar<bool>('gpsPermissao') ?? false;
+
+  static Future<void> gpsIniciar() => _chamar<void>('gpsIniciar');
+  static Future<void> gpsPausar(bool p) =>
+      _chamar<void>('gpsPausar', {'pausado': p});
+  static Future<EstadoGps?> gpsEstado() => _ler('gpsEstado');
+  static Future<EstadoGps?> gpsParar() => _ler('gpsParar');
+
+  static Future<EstadoGps?> _ler(String m) async {
+    final r = await _chamar<Map<Object?, Object?>>(m);
+    if (r == null) return null;
+    final km = (r['metros'] as num).toDouble() / 1000;
+    return EstadoGps(
+      r['ativo'] as bool,
+      km,
+      (r['precisao'] as num).toDouble(),
+      (r['ritmo'] as num).toDouble(),
+      Percurso(
+        km: km,
+        parciais: [for (final x in r['parciais'] as List) (x as num).toInt()],
+        pontos: r['pontos'] as String,
+      ),
+    );
+  }
+}
