@@ -9,7 +9,10 @@ import 'package:aprumo/telas/configuracoes.dart';
 import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
 import 'package:aprumo/telas/meta_corrida.dart';
+import 'package:aprumo/telas/parcelas_lote.dart';
+import 'package:aprumo/telas/plano_negativo.dart';
 import 'package:aprumo/telas/semana.dart';
+import 'package:aprumo/telas/simulador.dart';
 import 'package:aprumo/telas/financas_formularios.dart';
 import 'package:aprumo/widgets/boneco.dart';
 import 'package:aprumo/widgets/trajeto.dart';
@@ -464,8 +467,9 @@ void main() {
     a.perfil!.aguaAviso = true;
     await a.salvar();
     await t.pumpAndSettle();
+    await ate(t, find.text('Acorda às 08:00'));
     expect(find.text('Acorda às 08:00'), findsOneWidget);
-    await t.ensureVisible(find.text('3 h'));
+    await ate(t, find.text('3 h'));
     await t.pumpAndSettle();
     await t.tap(find.text('3 h'));
     await t.pumpAndSettle();
@@ -723,5 +727,94 @@ void main() {
     await t.pumpAndSettle();
     expect(Caixa(f, DateTime.now()).saldoAtual, 0);
     expect(find.text('Se pagar'), findsNothing);
+  });
+
+  testWidgets('finanças levam ao lote, ao simulador e ao plano', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco', saldoInicial: -20000));
+    final k = Cartao(
+        id: 'k', nome: 'Roxo', limite: 500000, fecha: 3, vence: 10,
+        contaId: 'c', desde: mesDe(DateTime.now()));
+    f.cartoes.add(k);
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+
+    Future<void> abre(String texto, Type tela) async {
+      // A primeira rolagem da tela é a das guias; aqui é a da lista.
+      await t.scrollUntilVisible(find.text(texto), 150,
+          scrollable: find
+              .descendant(
+                  of: find.byType(ListView), matching: find.byType(Scrollable))
+              .first);
+      await t.ensureVisible(find.text(texto));
+      await t.pumpAndSettle();
+      await t.tap(find.text(texto));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: texto);
+      expect(find.byType(tela), findsOneWidget, reason: texto);
+      nav.pop();
+      await t.pumpAndSettle();
+    }
+
+    Future<void> guia(String n) async {
+      final x = find.descendant(of: find.byType(TabBar), matching: find.text(n));
+      await t.ensureVisible(x);
+      await t.pumpAndSettle();
+      await t.tap(x);
+      await t.pumpAndSettle();
+    }
+
+    await abre('Plano para sair do negativo', TelaPlanoNegativo);
+    await guia('Contas');
+    await abre('Parcelas em andamento', TelaParcelasLote);
+    await guia('Planejar');
+    await abre('Sair do negativo', TelaPlanoNegativo);
+    await abre('Simular compra', TelaSimulador);
+
+    // Da fatura, o cartão já vem escolhido.
+    f.cartoes.insert(
+        0,
+        Cartao(
+            id: 'z', nome: 'Azul', limite: 1000, fecha: 3, vence: 10,
+            contaId: 'c', desde: k.desde));
+    await ir(t, a, TelaFatura(armazem: a, cartao: k, mes: k.desde));
+    await ate(t, find.text('Várias parcelas de uma vez'));
+    await t.tap(find.text('Várias parcelas de uma vez'));
+    await t.pumpAndSettle();
+    final chip = t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Roxo'));
+    expect(chip.selected, isTrue);
+  });
+
+  testWidgets('sem mês negativo o resumo não oferece o plano', (t) async {
+    final a = await pronto(t);
+    a.dados.financas.contas
+        .add(Conta(id: 'c', nome: 'Banco', saldoInicial: 20000));
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    expect(find.text('Plano para sair do negativo', skipOffstage: false),
+        findsNothing);
+  });
+
+  testWidgets('aviso de fatura: vem ligado, desliga e pede permissão',
+      (t) async {
+    final a = await pronto(t);
+    await ir(t, a, TelaLembrete(armazem: a));
+    await ate(t, find.text('Avisar da fatura'));
+    expect(find.text('Às 09:00'), findsOneWidget);
+    await t.tap(find.text('Avisar da fatura'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.avisoFatura, isFalse);
+    expect(find.text('Às 09:00'), findsNothing);
+    // Nos testes o Android não existe, então religar é negado.
+    await t.tap(find.text('Avisar da fatura'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.avisoFatura, isFalse);
+    expect(find.textContaining('Libere as notificações'), findsOneWidget);
   });
 }

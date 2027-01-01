@@ -70,12 +70,16 @@ class TelaConfiguracoes extends StatelessWidget {
               _Linha(
                   Icons.notifications_outlined,
                   'Avisos',
-                  !p.lembrete && !p.aguaAviso && !p.resumoSemana
+                  !p.lembrete &&
+                          !p.aguaAviso &&
+                          !p.avisoFatura &&
+                          !p.resumoSemana
                       ? 'Desligados'
                       : [
                           if (p.lembrete)
                             'Dia às ${dois(p.lembreteMin ~/ 60)}:${dois(p.lembreteMin % 60)}',
                           if (p.aguaAviso) 'Água',
+                          if (p.avisoFatura) 'Fatura',
                           if (p.resumoSemana) 'Resumo de domingo',
                         ].join(', '),
                   TelaLembrete(armazem: armazem)),
@@ -743,6 +747,33 @@ class TelaLembrete extends StatelessWidget {
             onTap: () => _janela(context, false),
           ),
         ],
+        const TituloSecao('Cartão'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Avisar da fatura'),
+          subtitle: const Text('Um dia antes de fechar, 3 dias antes de vencer, '
+              'no dia, e no dia seguinte se não foi paga. Com a trava do app '
+              'ligada, o aviso não mostra valores.'),
+          value: p.avisoFatura,
+          onChanged: (v) => _ligar(context, v, () => p.avisoFatura = v),
+        ),
+        if (p.avisoFatura)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule),
+            title: Text('Às ${_hm(p.avisoFaturaMin)}'),
+            trailing: const Text('Mudar'),
+            onTap: () async {
+              final h = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(
+                      hour: p.avisoFaturaMin ~/ 60,
+                      minute: p.avisoFaturaMin % 60));
+              if (h == null) return;
+              p.avisoFaturaMin = h.hour * 60 + h.minute;
+              await armazem.salvar();
+            },
+          ),
         const TituloSecao('Semana'),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

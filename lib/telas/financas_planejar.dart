@@ -7,6 +7,8 @@ import '../widgets/grafico.dart';
 import 'financas.dart';
 import 'financas_formularios.dart';
 import 'negativo.dart';
+import 'simulador.dart';
+import 'plano_negativo.dart';
 import 'tarefas.dart' show SeletorMes;
 
 String _valor(DadosFinanceiros f, int v) =>
@@ -217,6 +219,12 @@ class AbaPlanejar extends StatelessWidget {
             TelaDividas(armazem: armazem)),
         _atalho(context, Icons.calendar_month_outlined, 'Visão do ano',
             'Entradas, saídas e saldo mês a mês', TelaAno(armazem: armazem)),
+        _atalho(context, Icons.trending_up, 'Sair do negativo',
+            'Quanto cortar, onde e quando volta ao azul',
+            TelaPlanoNegativo(armazem: armazem)),
+        _atalho(context, Icons.calculate_outlined, 'Simular compra',
+            'Veja os próximos meses antes de gastar',
+            TelaSimulador(armazem: armazem)),
         _atalho(
             context,
             Icons.label_outline,

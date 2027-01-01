@@ -18,7 +18,10 @@ import 'package:aprumo/telas/financas_formularios.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
 import 'package:aprumo/telas/habitos.dart';
 import 'package:aprumo/telas/meta_corrida.dart';
+import 'package:aprumo/telas/parcelas_lote.dart';
+import 'package:aprumo/telas/plano_negativo.dart';
 import 'package:aprumo/telas/semana.dart';
+import 'package:aprumo/telas/simulador.dart';
 import 'package:aprumo/telas/treino_guiado.dart';
 import 'package:aprumo/telas/trilha.dart';
 import 'package:aprumo/widgets/boneco.dart';
@@ -334,6 +337,72 @@ void main() {
     await t.pumpAndSettle();
     await foto(t, '34c_negativo_mes_atual');
   });
+  /// Preenche as linhas que existem na tela de parcelas em lote.
+  Future<void> lote(WidgetTester t, List<List<String>> linhas) async {
+    const rotulos = ['Nome da compra', 'Valor de cada parcela', 'Está na', 'Total'];
+    for (final (i, l) in linhas.indexed) {
+      if (i > 0) {
+        await t.ensureVisible(find.text('Mais uma compra'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Mais uma compra'));
+        await t.pumpAndSettle();
+      }
+      for (final (j, r) in rotulos.indexed) {
+        await t.enterText(find.widgetWithText(TextField, r).at(i), l[j]);
+      }
+      await t.pumpAndSettle();
+    }
+  }
+
+  Future<void> simular(WidgetTester t, String valor) async {
+    await t.enterText(find.byType(TextField).first, valor);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Simular'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Simular'));
+    await t.pumpAndSettle();
+  }
+
+  void apertar() {
+    final f = a.dados.financas;
+    f.contas.first.saldoInicial = -30000;
+    f.fixas.firstWhere((x) => x.entrada).valor = 150000;
+  }
+
+  testWidgets('parcelas em lote, simulador e avisos', (t) async {
+    await abrir(t, altura: 1300);
+    await ir(t, TelaParcelasLote(armazem: a, cartaoId: 'k'));
+    await lote(t, [
+      ['Tênis', '27', '3', '12'],
+      ['Celular', '149,90', '5', '10'],
+      ['Curso', '89', '1', '6'],
+    ]);
+    await foto(t, '35_parcelas_lote');
+    await abrir(t, altura: 1700);
+    await ir(t, TelaSimulador(armazem: a));
+    await simular(t, '6000');
+    expect(find.textContaining('Fica negativo em'), findsOneWidget);
+    await foto(t, '36_simulador');
+    a.perfil!
+      ..lembrete = true
+      ..aguaAviso = true
+      ..avisoFatura = true;
+    await ir(t, TelaLembrete(armazem: a));
+    await foto(t, '38_avisos');
+  });
+  testWidgets('plano para sair do negativo', (t) async {
+    await abrir(t, altura: 2000);
+    await ir(t, TelaPlanoNegativo(armazem: a));
+    expect(find.text('Nenhum mês negativo à vista'), findsOneWidget);
+    await foto(t, '37b_plano_sem_negativo');
+  });
+  testWidgets('plano com mês negativo', (t) async {
+    apertar();
+    await abrir(t, altura: 2400);
+    await ir(t, TelaPlanoNegativo(armazem: a));
+    expect(find.textContaining('Fica negativo em'), findsOneWidget);
+    await foto(t, '37_plano_negativo');
+  });
   testWidgets('telas de finanças', (t) async {
     await abrir(t, altura: 1200);
     final c = a.dados.financas.cartoes.first;
@@ -610,6 +679,9 @@ void main() {
         FormCartao(armazem: a),
         FormConta(armazem: a),
         FormObjetivo(armazem: a),
+        TelaParcelasLote(armazem: a),
+        TelaSimulador(armazem: a),
+        TelaPlanoNegativo(armazem: a),
       ]) {
         onde = '${w.runtimeType}';
         final nav = t.state<NavigatorState>(find.byType(Navigator).first);
@@ -618,6 +690,21 @@ void main() {
         await t.pump();
         await t.pump(const Duration(seconds: 1));
       }
+      // As mesmas telas com conteúdo, que é quando o texto cresce.
+      onde = 'Parcelas em lote preenchida';
+      await ir(t, TelaParcelasLote(armazem: a, cartaoId: 'k'));
+      await lote(t, [
+        ['Geladeira da cozinha nova', '1.249,90', '13', '12'],
+        ['Tênis', '27', '3', '12'],
+      ]);
+      await t.tap(find.text('Salvar todas'));
+      await t.pumpAndSettle();
+      onde = 'Simulador com resultado';
+      await ir(t, TelaSimulador(armazem: a));
+      await simular(t, '12000');
+      onde = 'Plano com mês negativo';
+      apertar();
+      await ir(t, TelaPlanoNegativo(armazem: a));
     } finally {
       FlutterError.onError = antes;
     }

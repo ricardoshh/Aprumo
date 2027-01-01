@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'avisos_fatura.dart';
 import 'config.dart';
 import 'estudos.dart';
 import 'financas.dart';
@@ -74,6 +75,12 @@ class Nativo {
         'contas': vencer
             .where((x) => i == 0 ? x.dia.compareTo(k) <= 0 : x.dia == k)
             .length,
+        // Destas, as que são fatura de cartão e têm aviso próprio.
+        'faturas': vencer
+            .where((x) =>
+                x.origem == Origem.fatura &&
+                (i == 0 ? x.dia.compareTo(k) <= 0 : x.dia == k))
+            .length,
         'revisoes': estudos.vencidasEm(dia),
         'prova': estudos.avisoProva(dia),
         'sequencia': i <= 1 ? seq : 0,
@@ -92,6 +99,11 @@ class Nativo {
       'semanaAte': chaveDia(semana.fim),
       'semanaTexto': semana.frase,
       'agenda': jsonEncode(agenda),
+      'avisoFatura': m.p.avisoFatura,
+      'avisoFaturaMin': m.p.avisoFaturaMin,
+      'faturas': jsonEncode(avisosFatura(m.d.financas, hoje,
+              valores: !m.p.trava && !m.d.financas.ocultar)
+          .map((k, v) => MapEntry(k, v.toJson()))),
       'lembrete': m.p.lembrete,
       'minuto': m.p.lembreteMin,
       'repo': repositorioGitHub,
@@ -148,7 +160,8 @@ class Nativo {
   static Future<String?> decifrar(String texto, String senha) =>
       _chamar<String>('decifrar', {'texto': texto, 'senha': senha});
 
-  /// O que abriu o app: 'gasto', 'tarefa', 'treino', 'agua', 'semana' ou null.
+  /// O que abriu o app: 'gasto', 'tarefa', 'treino', 'agua', 'semana',
+  /// 'financas' ou null.
   static Future<String?> destino() => _chamar<String>('destino');
 
   static Future<String?> versao() => _chamar<String>('versao');

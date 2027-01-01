@@ -19,8 +19,9 @@ object Agenda {
     fun prefs(c: Context): SharedPreferences =
         c.getSharedPreferences("aprumo_nativo", Context.MODE_PRIVATE)
 
-    fun hoje(): String {
-        val k = Calendar.getInstance()
+    fun hoje(): String = chave(Calendar.getInstance())
+
+    private fun chave(k: Calendar): String {
         return "%04d-%02d-%02d".format(
             java.util.Locale.US,
             k.get(Calendar.YEAR), k.get(Calendar.MONTH) + 1, k.get(Calendar.DAY_OF_MONTH)
@@ -35,7 +36,7 @@ object Agenda {
     }
 
     fun abrirApp(c: Context, ir: String? = null): PendingIntent = PendingIntent.getActivity(
-        c, when (ir) { null -> 1; "semana" -> 4; "agua" -> 5; else -> 3 },
+        c, when (ir) { null -> 1; "semana" -> 4; "agua" -> 5; "financas" -> 6; else -> 3 },
         Intent(c, MainActivity::class.java)
             .apply { if (ir != null) putExtra("ir", ir) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -84,6 +85,28 @@ object Agenda {
         val k = Calendar.getInstance()
         val m = k.get(Calendar.HOUR_OF_DAY) * 60 + k.get(Calendar.MINUTE)
         return m in prefs(c).getInt("aguaDe", 480)..(prefs(c).getInt("aguaAte", 1320) + 15)
+    }
+
+    private fun faturas(c: Context): JSONObject = try {
+        JSONObject(prefs(c).getString("faturas", "{}") ?: "{}")
+    } catch (e: Exception) {
+        JSONObject()
+    }
+
+    /** Aviso de cartão de hoje, ou null se não há ou está desligado. */
+    fun faturaHoje(c: Context): JSONObject? =
+        if (prefs(c).getBoolean("avisoFatura", false)) faturas(c).optJSONObject(hoje()) else null
+
+    /** Próximo dia com algo a dizer sobre cartão. */
+    private fun proximaFatura(c: Context): Calendar? {
+        if (!prefs(c).getBoolean("avisoFatura", false)) return null
+        val l = faturas(c)
+        val k = noMinuto(prefs(c).getInt("avisoFaturaMin", 540))
+        for (i in 0..36) {
+            if (k.timeInMillis > System.currentTimeMillis() && l.has(chave(k))) return k
+            k.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        return null
     }
 
     /** Domingo no fim da tarde. */
@@ -166,6 +189,7 @@ object Agenda {
         alarme(c, 8, "aprumo.FOCO", proximoBloco(c), true)
         alarme(c, 6, "aprumo.AGUA", proximaAgua(c), false)
         alarme(c, 7, "aprumo.SEMANA", proximoDomingo(c), false)
+        alarme(c, 9, "aprumo.FATURA", proximaFatura(c), true)
         var diario: Calendar? = null
         if (prefs(c).getBoolean("lembrete", false)) {
             diario = noMinuto(prefs(c).getInt("minuto", 420))
@@ -192,6 +216,7 @@ class Lembrete : BroadcastReceiver() {
             "aprumo.AGUA" -> if (Agenda.horaDeAgua(c)) agua(c)
             "aprumo.SEMANA" -> semana(c)
             "aprumo.FOCO" -> foco(c)
+            "aprumo.FATURA" -> fatura(c)
             "aprumo.BEBER" -> {
                 Agenda.beber(c, i.getIntExtra("ml", 300))
                 agua(c, respondeu = true)
@@ -254,6 +279,20 @@ class Lembrete : BroadcastReceiver() {
         gerente(c).notify(15, n)
     }
 
+    private fun fatura(c: Context) {
+        val d = Agenda.faturaHoje(c) ?: return
+        val texto = d.optString("x")
+        val n = Agenda.canal(c, "fatura", "Fatura do cartão", NotificationManager.IMPORTANCE_HIGH)
+            .setSmallIcon(R.drawable.ic_aprumo)
+            .setContentTitle(d.optString("t"))
+            .setContentText(texto)
+            .setStyle(Notification.BigTextStyle().bigText(texto))
+            .setContentIntent(Agenda.abrirApp(c, "financas"))
+            .setAutoCancel(true)
+            .build()
+        gerente(c).notify(16, n)
+    }
+
     private fun semana(c: Context) {
         val p = Agenda.prefs(c)
         // O texto só vale se foi calculado nesta semana.
@@ -283,6 +322,10 @@ class Lembrete : BroadcastReceiver() {
         // Dia conhecido e sem nada a fazer: não incomoda.
         if (d != null && (treino.isEmpty() || feito) && tarefas == 0 && contas == 0 &&
             revisoes == 0 && prova.isEmpty()
+        ) return
+        // Só há fatura, e ela já tem aviso próprio hoje.
+        if (d != null && (treino.isEmpty() || feito) && tarefas == 0 && revisoes == 0 &&
+            prova.isEmpty() && contas <= d.optInt("faturas") && Agenda.faturaHoje(c) != null
         ) return
         val titulo = when {
             d == null -> "Hora do treino"

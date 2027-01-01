@@ -229,6 +229,10 @@ class Perfil {
   /// O pedido para mostrar avisos já foi feito.
   bool pediuAviso;
 
+  /// Avisos de quando a fatura fecha e vence, e a hora em minutos.
+  bool avisoFatura;
+  int avisoFaturaMin;
+
   /// Voz do treino, a velocidade dela e se abaixa a música ao falar.
   bool voz;
   double ritmoVoz;
@@ -289,6 +293,8 @@ class Perfil {
     this.resumoSemana = true,
     this.mapaRuas = false,
     this.pediuAviso = false,
+    this.avisoFatura = true,
+    this.avisoFaturaMin = 540,
     this.voz = true,
     this.ritmoVoz = 0.5,
     this.baixarMusica = true,
@@ -343,6 +349,8 @@ class Perfil {
         'resSem': resumoSemana,
         'mapa': mapaRuas,
         'pediu': pediuAviso,
+        'avFat': avisoFatura,
+        'avFatMin': avisoFaturaMin,
         'voz': voz,
         'rvoz': ritmoVoz,
         'bmus': baixarMusica,
@@ -407,6 +415,8 @@ class Perfil {
       resumoSemana: j['resSem'] as bool? ?? true,
       mapaRuas: j['mapa'] as bool? ?? false,
       pediuAviso: j['pediu'] as bool? ?? false,
+      avisoFatura: j['avFat'] as bool? ?? true,
+      avisoFaturaMin: (j['avFatMin'] as num?)?.toInt() ?? 540,
       voz: j['voz'] as bool? ?? true,
       ritmoVoz: (j['rvoz'] as num?)?.toDouble() ?? 0.5,
       baixarMusica: j['bmus'] as bool? ?? true,

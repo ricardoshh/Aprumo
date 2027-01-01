@@ -119,7 +119,7 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
     final d = await Nativo.destino();
     if (d == null || !mounted || widget.armazem.emTreino) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
-    setState(() => _aba = d == 'gasto' ? 3 : d == 'tarefa' ? 2 : 0);
+    setState(() => _aba = d == 'gasto' || d == 'financas' ? 3 : d == 'tarefa' ? 2 : 0);
     if (d == 'agua' || d == 'semana') {
       Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => d == 'agua'

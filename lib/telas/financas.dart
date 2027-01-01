@@ -7,6 +7,8 @@ import '../widgets/grafico.dart';
 import 'financas_formularios.dart';
 import 'financas_planejar.dart';
 import 'negativo.dart';
+import 'parcelas_lote.dart';
+import 'plano_negativo.dart';
 import 'gasto_rapido.dart';
 import 'tarefas.dart' show SeletorMes;
 
@@ -208,6 +210,19 @@ class _TelaFinancasState extends State<TelaFinancas> {
               label: const Text('Já paguei o negativo do mês passado'),
             ),
           ),
+        if (!passado &&
+            x
+                .resumos(x.mesAtual, x.mesAtual + 5)
+                .any((p) => p.fim < 0))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton.icon(
+              onPressed: () =>
+                  _ir(TelaPlanoNegativo(armazem: widget.armazem)),
+              icon: const Icon(Icons.trending_up),
+              label: const Text('Plano para sair do negativo'),
+            ),
+          ),
         if (estouros.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -281,6 +296,14 @@ class _TelaFinancasState extends State<TelaFinancas> {
         if (f.cartoes.isEmpty)
           Text('Nenhum cartão cadastrado.', style: t.bodyLarge),
         for (final c in f.cartoes) _cartaoCredito(c, x),
+        if (f.cartoes.isNotEmpty)
+          _cartao(
+            icone: Icons.playlist_add,
+            titulo: 'Parcelas em andamento',
+            nota: 'Cadastrar várias de uma vez',
+            valor: '',
+            aoTocar: () => _ir(TelaParcelasLote(armazem: widget.armazem)),
+          ),
         _titulo('Fixas e empréstimos',
             () => _ir(FormFixa(armazem: widget.armazem))),
         _cartao(
@@ -849,6 +872,16 @@ class _TelaFaturaState extends State<TelaFatura> {
                       textAlign: TextAlign.center, style: t.titleMedium),
                 if (_conferindo) _conferencia(t, itens, total - credito),
                 const TituloSecao('Compras'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => TelaParcelasLote(
+                                  armazem: a, cartaoId: c.id))),
+                      icon: const Icon(Icons.playlist_add),
+                      label: const Text('Várias parcelas de uma vez')),
+                ),
                 if (itens.isEmpty)
                   Text('Nenhuma compra nesta fatura.', style: t.bodyLarge),
                 for (final i in itens)
