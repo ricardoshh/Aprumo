@@ -67,7 +67,7 @@ class _TelaFinancasState extends State<TelaFinancas> {
       length: 4,
       child: Scaffold(
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => gastoRapido(context, widget.armazem),
+          onPressed: () => gastoRapido(context, widget.armazem, mes: _mes),
           icon: const Icon(Icons.add),
           label: const Text('Lançar'),
         ),
@@ -760,7 +760,8 @@ class _TelaFaturaState extends State<TelaFatura> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => novoLancamento(context, a, cartaoId: c.id),
+        onPressed: () => novoLancamento(context, a,
+            cartaoId: c.id, dia: _k(c.diaNaFatura(_mes, DateTime.now()))),
         icon: const Icon(Icons.add),
         label: const Text('Compra'),
       ),

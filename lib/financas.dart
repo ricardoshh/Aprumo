@@ -120,6 +120,17 @@ class Cartao {
   int faturaInicial(Lancamento l) =>
       faturaDe(DateTime.parse(l.dia)) - (l.primeira - 1);
 
+  /// Um dia que cai na [fatura]: hoje, se for a dela; senão o mesmo dia do
+  /// mês dentro do período, ou o último antes de fechar.
+  DateTime diaNaFatura(int fatura, DateTime hoje) {
+    if (faturaDe(hoje) == fatura) return DateTime(hoje.year, hoje.month, hoje.day);
+    final fim = maisDias(fechaEm(fatura), -1);
+    for (var d = fim; faturaDe(d) == fatura; d = maisDias(d, -1)) {
+      if (d.day == hoje.day) return d;
+    }
+    return fim;
+  }
+
   DateTime venceEm(int fatura) => diaNoMes(fatura, vence);
   DateTime fechaEm(int fatura) =>
       diaNoMes(vence > fecha ? fatura : fatura - 1, fecha);

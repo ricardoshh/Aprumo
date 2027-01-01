@@ -653,4 +653,48 @@ void main() {
         x.itensFatura(f.cartoes.first, x.faturaAberta(f.cartoes.first) - 1),
         isEmpty);
   });
+
+  testWidgets('com outro mês aberto, o lançamento já nasce nele', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco'));
+    final k = Cartao(
+        id: 'k', nome: 'Roxo', limite: 500000, fecha: 3, vence: 10,
+        contaId: 'c', desde: mesDe(DateTime.now()) - 6);
+    f.cartoes.add(k);
+    final m = mesDe(DateTime.now()) - 2;
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.byTooltip('Mês anterior'));
+      await t.pumpAndSettle();
+    }
+    await t.tap(find.text('Lançar'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '10');
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(mesDaChave(f.lancamentos.single.dia), m);
+
+    await ir(t, a, TelaFatura(armazem: a, cartao: k, mes: m));
+    await t.tap(find.text('Compra'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '20');
+    await t.scrollUntilVisible(find.text('Salvar'), 300,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).last,
+                matching: find.byType(Scrollable))
+            .first);
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    final x = Caixa(f, DateTime.now());
+    expect(x.itensFatura(k, m).single.valor, 2000);
+  });
 }

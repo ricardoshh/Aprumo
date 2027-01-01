@@ -8,17 +8,21 @@ import 'financas.dart';
 import 'financas_formularios.dart';
 
 /// Valor, toque na categoria, salvar.
-Future<void> gastoRapido(BuildContext context, Armazem armazem) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => GastoRapido(armazem: armazem),
-    );
+/// [mes] é o mês aberto na tela: o gasto já nasce nele.
+Future<void> gastoRapido(BuildContext context, Armazem armazem, {int? mes}) {
+  ScaffoldMessenger.of(context).clearSnackBars();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => GastoRapido(armazem: armazem, mes: mes),
+  );
+}
 
 class GastoRapido extends StatefulWidget {
   final Armazem armazem;
-  const GastoRapido({super.key, required this.armazem});
+  final int? mes;
+  const GastoRapido({super.key, required this.armazem, this.mes});
 
   @override
   State<GastoRapido> createState() => _GastoRapidoState();
@@ -44,6 +48,18 @@ class _GastoRapidoState extends State<GastoRapido> {
   }.take(7).toList();
   late String _cat = _categorias.first;
   bool _todas = false;
+
+  /// Data que a pessoa escolheu. Nula = a do mês aberto.
+  DateTime? _escolhida;
+  DateTime get _dia {
+    final hoje = DateTime.now();
+    final mes = widget.mes ?? mesDe(hoje);
+    if (_escolhida != null) return _escolhida!;
+    if (mes == mesDe(hoje)) return hoje;
+    return _x.cartao(_cartao)?.diaNaFatura(mes, hoje) ??
+        diaNoMes(mes, hoje.day);
+  }
+
   String? _erro;
 
   @override
@@ -69,7 +85,9 @@ class _GastoRapidoState extends State<GastoRapido> {
         tipo: TipoLancamento.saida,
         descricao: _desc.text.trim().isEmpty ? _cat : _desc.text.trim(),
         valor: valor,
-        dia: chaveDia(DateTime.now()),
+        dia: chaveDia(_dia),
+        // Data futura nunca conta como feita.
+        pago: chaveDia(_dia).compareTo(chaveDia(DateTime.now())) <= 0,
         categoria: _cat,
         contaId: _conta,
         cartaoId: _cartao,
@@ -87,6 +105,8 @@ class _GastoRapidoState extends State<GastoRapido> {
     widget.armazem.salvar();
     Navigator.of(context).pop();
     msg.showSnackBar(SnackBar(
+      // Com botão, a barra ficaria na tela até alguém fechar.
+      persist: false,
       content: Text('${l.descricao}: ${reais(v)} lançado.'),
       action: SnackBarAction(
           label: 'Desfazer',
@@ -148,6 +168,20 @@ class _GastoRapidoState extends State<GastoRapido> {
                   const InputDecoration(labelText: 'Descrição, se quiser'),
               onSubmitted: (_) => _salvar(),
             ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event),
+              title: Text(diaFalado(chaveDia(_dia))),
+              subtitle: _cartao == null
+                  ? null
+                  : Text('Fatura de '
+                      '${nomeDoMes(_x.cartao(_cartao)!.faturaDe(_dia)).toLowerCase()}'),
+              trailing: const Text('Mudar'),
+              onTap: () async {
+                final d = await escolherDia(context, _dia);
+                if (d != null && mounted) setState(() => _escolhida = d);
+              },
+            ),
             if (repetir.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text('Repetir', style: t.titleSmall),
@@ -181,7 +215,7 @@ class _GastoRapidoState extends State<GastoRapido> {
                         armazem: widget.armazem,
                         rascunho: _montar(v == null || v < 0 ? 0 : v))));
               },
-              child: const Text('Entrada, parcelas, outra data'),
+              child: const Text('Entrada, parcelas e mais'),
             ),
           ],
         ),

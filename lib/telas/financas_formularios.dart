@@ -451,15 +451,24 @@ class _DialogoCategoriaState extends State<DialogoCategoria> {
 // -------------------------------------------------------------- lançamento
 
 Future<void> novoLancamento(BuildContext context, Armazem armazem,
-        {Lancamento? lancamento, String? cartaoId}) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => FormLancamento(
-            armazem: armazem, lancamento: lancamento, cartaoId: cartaoId)));
+    {Lancamento? lancamento, String? cartaoId, String? dia}) {
+  // O aviso do lançamento anterior cobriria o botão Salvar.
+  ScaffoldMessenger.of(context).clearSnackBars();
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FormLancamento(
+          armazem: armazem,
+          lancamento: lancamento,
+          cartaoId: cartaoId,
+          dia: dia)));
+}
 
 class FormLancamento extends StatefulWidget {
   final Armazem armazem;
   final Lancamento? lancamento;
   final String? cartaoId;
+
+  /// Data inicial de um lançamento novo. Nulo = hoje.
+  final String? dia;
 
   /// Começa preenchido, mas ainda não existe.
   final Lancamento? rascunho;
@@ -468,6 +477,7 @@ class FormLancamento extends StatefulWidget {
       required this.armazem,
       this.lancamento,
       this.cartaoId,
+      this.dia,
       this.rascunho});
 
   @override
@@ -490,7 +500,7 @@ class _FormLancamentoState extends State<FormLancamento> {
   late String? _conta =
       _base?.contaId ?? (_cartao == null ? f.contas.first.id : null);
   late String? _destino = _base?.destinoId;
-  late String _dia = _base?.dia ?? chaveDia(DateTime.now());
+  late String _dia = _base?.dia ?? widget.dia ?? chaveDia(DateTime.now());
   late int _parcelas = _base?.parcelas ?? 1;
 
   /// O valor digitado é de cada parcela, não da compra toda.

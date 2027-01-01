@@ -570,4 +570,24 @@ void main() {
     f.faturas['k|$jan'] = [const Pagamento('2027-01-10', 100, 'c')];
     expect(x.parcelasPassadas(p), 0);
   });
+
+  test('lançar numa fatura aberta na tela cai sempre nela', () {
+    final k = base().cartoes.first; // fecha 3, vence 10
+    // Em 15/02, abrindo a fatura que venceu em novembro: de 03/10 a 02/11.
+    expect(k.diaNaFatura(jan - 2, DateTime(2027, 2, 15)),
+        DateTime(2026, 10, 15));
+    expect(k.diaNaFatura(jan + 2, DateTime(2027, 2, 15)),
+        DateTime(2027, 2, 15));
+    for (final (fecha, vence) in [(3, 10), (25, 5), (31, 8), (1, 31)]) {
+      final c = Cartao(
+          id: 'q', nome: 'Q', limite: 0, fecha: fecha, vence: vence,
+          contaId: 'c', desde: jan);
+      for (var f = jan - 14; f <= jan + 14; f++) {
+        for (var d = 1; d <= 31; d++) {
+          expect(c.faturaDe(c.diaNaFatura(f, DateTime(2027, 1, d))), f,
+              reason: 'fecha $fecha, vence $vence, hoje $d');
+        }
+      }
+    }
+  });
 }
