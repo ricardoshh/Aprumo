@@ -131,6 +131,13 @@ class MainActivity : FlutterActivity() {
                 )
                 r.success(null)
             }
+            "foco" -> {
+                Agenda.foco(
+                    this, c.argument<Number>("inicio")?.toLong() ?: 0L,
+                    c.argument<String>("nome") ?: ""
+                )
+                r.success(null)
+            }
             "musica" -> {
                 Musica.baixar(this, c.argument<Boolean>("baixar") ?: false)
                 r.success(null)

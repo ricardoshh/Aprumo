@@ -48,6 +48,16 @@ android {
         }
     }
 
+    // No APK so de 64 bits, tira as sobras de outros tipos: sem isso ele
+    // instalaria num celular de 32 bits e fecharia ao abrir.
+    if (project.findProperty("target-platform") == "android-arm64") {
+        packaging {
+            jniLibs {
+                excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+            }
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("aprumo") ?: signingConfigs.getByName("debug")

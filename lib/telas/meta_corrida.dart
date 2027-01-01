@@ -19,7 +19,15 @@ class TelaMetaCorrida extends StatelessWidget {
   const TelaMetaCorrida({super.key, required this.armazem});
 
   void _definir(double km) {
-    armazem.perfil!.metaKm = km;
+    final p = armazem.perfil!;
+    if (p.metaKm == km) return;
+    final hoje = DateTime.now();
+    final atual = armazem.motor.kmHoje(hoje);
+    p
+      ..metaKm = km
+      ..metaDesde = km > 0 ? chaveDia(hoje) : ''
+      ..metaInicio = km > 0 ? atual : 0
+      ..metaFeita = km > 0 && atual >= km - 0.005;
     armazem.salvar();
   }
 
@@ -72,6 +80,18 @@ class TelaMetaCorrida extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         if (meta > 0) ..._caminho(context, m, hoje, meta),
+        if (meta > 0 && !m.modoLeve)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ajustar meus treinos'),
+            subtitle: const Text('A última corrida da semana vira o longo, com '
+                'os quilômetros do plano. As outras ficam mais leves.'),
+            value: p.ajustaCorrida,
+            onChanged: (v) {
+              p.ajustaCorrida = v;
+              armazem.salvar();
+            },
+          ),
         if (corridas.length >= 2) ...[
           const TituloSecao('Distância de cada corrida'),
           Grafico(
@@ -116,7 +136,13 @@ class TelaMetaCorrida extends StatelessWidget {
       ];
     }
     final atual = m.kmHoje(hoje);
-    final l = m.previsao(hoje, meta);
+    final feito = m.longoFeito(hoje);
+    final semana = m.semanaDaMeta(hoje);
+    final l =
+        m.previsao(hoje, meta, de: feito == null ? semana : semana + 1);
+    final proxima = proximaMeta(meta);
+    final pausa = m.fatorPausa(hoje) < 1;
+    final precisa = m.minutosPara(m.alvoDoLongo(hoje), hoje);
     final medido = m.ritmoMedido(hoje);
     final vezes = m.p.vezesNaSemana(TipoTreino.corrida);
     final restr = m.restricoes(hoje).contains('impacto');
@@ -133,7 +159,9 @@ class TelaMetaCorrida extends StatelessWidget {
             children: [
               Text(
                   l.isEmpty
-                      ? 'Você já tem fôlego para ${numero(meta)} km'
+                      ? (m.p.metaFeita
+                          ? 'Meta alcançada: ${numero(meta)} km!'
+                          : 'Você já tem fôlego para ${numero(meta)} km')
                       : 'Faltam cerca de ${l.length} '
                           '${l.length == 1 ? 'semana' : 'semanas'}',
                   style: t.headlineSmall
@@ -149,6 +177,9 @@ class TelaMetaCorrida extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text('Hoje você corre perto de ${_km(atual)} sem parar.'),
+              if (m.p.metaInicio > 0 && m.p.metaDesde.isNotEmpty)
+                Text('Ponto de partida: ${_km(m.p.metaInicio)}, '
+                    '${diaFalado(m.p.metaDesde).toLowerCase()}.'),
               if (maior != null)
                 Text(fez
                     ? 'Meta registrada: ${_km(maior.km)} em '
@@ -160,6 +191,52 @@ class TelaMetaCorrida extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 12),
+      if (l.isEmpty) ...[
+        Text('O longo de cada semana continua, para você manter.',
+            style: t.bodyLarge),
+        if (proxima != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: FilledButton(
+                onPressed: () => _definir(proxima),
+                child: Text('Próxima meta: ${numero(proxima)} km')),
+          ),
+      ],
+      if (m.metaNoTreino)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            tileColor: cores.surfaceContainerLow,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            leading: Icon(
+                feito != null ? Icons.check_circle : Icons.flag_outlined,
+                color: cores.primary),
+            title: Text(feito != null
+                ? '${feito.titulo}, feito'
+                : '$tituloLongo: ${kmCurto(m.alvoDoLongo(hoje))}'),
+            subtitle: Text(feito != null
+                ? '${diaFalado(feito.dia)}. O próximo é na semana que vem.'
+                : 'Ainda não feito. Entra na última corrida da semana.'),
+          ),
+        ),
+      if (pausa)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+              'Faz um tempo que você não corre, então recuei um pouco para '
+              'voltar sem se machucar.',
+              style: t.bodyLarge),
+        ),
+      if (m.metaNoTreino && feito == null && precisa > m.p.minutos)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+              'O longo desta semana precisa de uns $precisa min, e seus treinos '
+              'têm ${m.p.minutos}. Ele será cortado para caber. Mude o tempo em '
+              'Configurações, Plano da semana.',
+              style: t.titleMedium),
+        ),
       if (vezes < 2)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -181,14 +258,28 @@ class TelaMetaCorrida extends StatelessWidget {
         Text('A corrida mais longa de cada semana.', style: t.bodyMedium),
         const SizedBox(height: 8),
         for (final s in l.take(16))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+          Container(
+            margin: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            decoration: s.numero == semana
+                ? BoxDecoration(
+                    color: cores.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12))
+                : null,
             child: Row(
               children: [
                 SizedBox(
                     width: 104,
-                    child: Text('Semana ${s.numero}'
-                        '${s.leve ? '\nmais leve' : ''}')),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                          'Semana ${s.numero}'
+                          '${s.numero == semana ? '\nagora' : ''}'
+                          '${s.leve ? '\nmais leve' : ''}',
+                          style: s.numero == semana
+                              ? const TextStyle(fontWeight: FontWeight.w800)
+                              : null),
+                    )),
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(5),
@@ -200,8 +291,11 @@ class TelaMetaCorrida extends StatelessWidget {
                 ),
                 SizedBox(
                     width: 76,
-                    child: Text(_km(s.km),
-                        textAlign: TextAlign.end, style: t.titleSmall)),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Text(_km(s.km),
+                          textAlign: TextAlign.end, style: t.titleSmall),
+                    )),
               ],
             ),
           ),
@@ -262,7 +356,51 @@ class _DialogoKmState extends State<_DialogoKm> {
 /// Uma corrida feita: percurso, números e cada quilômetro.
 class TelaCorrida extends StatelessWidget {
   final Sessao sessao;
-  const TelaCorrida({super.key, required this.sessao});
+
+  /// Sem ele, não oferece as ruas.
+  final Armazem? armazem;
+  const TelaCorrida({super.key, required this.sessao, this.armazem});
+
+  Future<void> _mostrarRuas(BuildContext context, Armazem a) async {
+    if (!await confirmar(
+        context,
+        'Mostrar as ruas?',
+        'Precisa de internet. O OpenStreetMap, que fornece o mapa, fica '
+            'sabendo a região da corrida, mas não recebe o seu percurso.',
+        'Mostrar')) {
+      return;
+    }
+    a.perfil!.mapaRuas = true;
+    await a.salvar();
+  }
+
+  Widget _percurso(BuildContext context, bool porRitmo) {
+    final a = armazem;
+    final ruas = a?.perfil?.mapaRuas ?? false;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (ruas)
+          TrajetoNoMapa(sessao.pontosGps,
+              parciais: sessao.parciais, altura: 340)
+        else
+          Trajeto(sessao.pontosGps, parciais: sessao.parciais, altura: 340),
+        const SizedBox(height: 10),
+        LegendaTrajeto(porRitmo: porRitmo, noMapa: ruas),
+        if (a?.perfil != null)
+          TextButton.icon(
+            onPressed: ruas
+                ? () {
+                    a!.perfil!.mapaRuas = false;
+                    a.salvar();
+                  }
+                : () => _mostrarRuas(context, a!),
+            icon: Icon(ruas ? Icons.map : Icons.map_outlined),
+            label: Text(ruas ? 'Esconder as ruas' : 'Mostrar as ruas'),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -292,9 +430,12 @@ class TelaCorrida extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             if (pts.length >= 2) ...[
-              Trajeto(s.pontosGps, parciais: parc, altura: 340),
-              const SizedBox(height: 10),
-              LegendaTrajeto(porRitmo: porRitmo),
+              if (armazem == null)
+                _percurso(context, porRitmo)
+              else
+                ListenableBuilder(
+                    listenable: armazem!,
+                    builder: (context, _) => _percurso(context, porRitmo)),
               const SizedBox(height: 16),
             ] else ...[
               Text('Sem percurso: esta corrida foi feita sem GPS.',

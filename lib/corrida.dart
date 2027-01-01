@@ -66,6 +66,23 @@ List<int> marcasKm(List<(double, double)> p) {
   return out;
 }
 
+/// 2.25 -> "2,25 km", 2.2 -> "2,2 km"
+String kmCurto(double v) {
+  final t = v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '${t.replaceAll('.', ',')} km';
+}
+
+/// Começo do título do treino longo. É por ele que se acha o que já foi feito.
+const tituloLongo = 'Longo da semana';
+
+/// Próxima distância depois da atual. Null se já é a maior.
+double? proximaMeta(double atual) {
+  for (final v in const [3.0, 5.0, 10.0, 15.0, 21.1, 42.2]) {
+    if (v > atual + 0.005) return v;
+  }
+  return null;
+}
+
 class SemanaMeta {
   final int numero;
 
@@ -92,29 +109,94 @@ extension MetaCorrida on Motor {
     return l.isEmpty ? null : l[l.length ~/ 2].clamp(200, 1200);
   }
 
+  /// Quanto do fôlego sobra depois de um tempo sem correr: perde 8% por semana
+  /// a partir da segunda, até 40%.
+  double fatorPausa(DateTime hoje) {
+    Sessao? ultima;
+    for (final s in d.sessoes) {
+      if (s.tipo == TipoTreino.corrida) ultima = s;
+    }
+    if (ultima == null) return 1;
+    final semanas = diasEntre(DateTime.parse(ultima.dia), hoje) ~/ 7 - 1;
+    return semanas <= 0 ? 1 : math.max(0.6, 1 - 0.08 * semanas);
+  }
+
   /// Km que aguenta correr sem parar, pelo fôlego aprendido nos treinos.
   double kmHoje(DateTime hoje) =>
       (d.capacidades['corrida']?.valor ?? 1.0) *
+      fatorPausa(hoje) *
       60 /
       (ritmoMedido(hoje) ?? ritmoPadrao);
 
+  /// A meta muda os treinos de corrida.
+  bool get metaNoTreino => temMetaCorrida && p.ajustaCorrida && !modoLeve;
+
+  /// Semana do plano, a partir de 1, de segunda a domingo.
+  int semanaDaMeta(DateTime hoje) {
+    if (p.metaDesde.isEmpty) return 1;
+    final n =
+        diasEntre(segundaDe(DateTime.parse(p.metaDesde)), segundaDe(hoje)) ~/ 7;
+    return math.max(0, n) + 1;
+  }
+
+  bool metaAlcancada(DateTime hoje) =>
+      temMetaCorrida && kmHoje(hoje) >= p.metaKm - 0.005;
+
+  /// O longo já feito nesta semana, pelo menos pela metade.
+  Sessao? longoFeito(DateTime hoje) {
+    final ini = segundaDe(hoje);
+    for (final s in d.sessoes) {
+      final n = diasEntre(ini, DateTime.parse(s.dia));
+      if (n >= 0 &&
+          n < 7 &&
+          s.razao >= 0.5 &&
+          s.titulo.startsWith(tituloLongo)) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  /// O longo fica na última corrida da semana.
+  bool longoHoje(DateTime hoje) {
+    if (!metaNoTreino || longoFeito(hoje) != null) return false;
+    for (var i = hoje.weekday + 1; i <= 7; i++) {
+      if (p.plano[i]?.contains(TipoTreino.corrida) ?? false) return false;
+    }
+    return true;
+  }
+
+  /// Km do longo desta semana. Depois da meta, mantém a distância dela.
+  double alvoDoLongo(DateTime hoje) {
+    final n = semanaDaMeta(hoje);
+    final l = previsao(hoje, p.metaKm, de: n);
+    if (l.isNotEmpty) return l.first.km;
+    return p.metaKm * (n % 4 == 0 ? 0.75 : 1);
+  }
+
+  /// Minutos por treino para o longo de [km] caber, com aquecimento.
+  int minutosPara(double km, DateTime hoje) =>
+      (km * (ritmoMedido(hoje) ?? ritmoPadrao) / 60).ceil() + 10;
+
   bool _poupar(DateTime hoje) => restricoes(hoje).contains('impacto');
 
-  /// Semana a semana até a meta. Sobe 10% ou 250 m, o que for maior; com
-  /// joelho, tornozelo ou peso a poupar, metade. Toda quarta semana alivia.
+  /// Semana a semana até a meta, da semana [de] em diante. Parte sempre do que
+  /// a pessoa aguenta hoje: se faltou, recua; se evoluiu, adianta. Sobe 10% ou
+  /// 250 m, o que for maior (nunca mais de 30%); com joelho, tornozelo ou peso
+  /// a poupar, metade. Toda quarta semana alivia.
   /// Vazia se já chega lá, ou se só caminhada está liberada.
-  List<SemanaMeta> previsao(DateTime hoje, double meta) {
+  List<SemanaMeta> previsao(DateTime hoje, double meta, {int de = 1}) {
     if (modoLeve) return const [];
     final poupar = _poupar(hoje);
     final out = <SemanaMeta>[];
     var km = kmHoje(hoje);
-    for (var n = 1; km < meta - 0.005 && n <= 104; n++) {
+    for (var n = de; km < meta - 0.005 && out.length < 104; n++) {
       if (n % 4 == 0) {
         out.add(SemanaMeta(n, km * 0.75, true));
         continue;
       }
-      km = math.min(
-          meta, km + math.max(km * (poupar ? 0.05 : 0.1), poupar ? 0.125 : 0.25));
+      final sobe = math.max(km * 0.1, math.min(0.25, km * 0.3));
+      km = math.min(meta, km + (poupar ? sobe / 2 : sobe));
       out.add(SemanaMeta(n, km, false));
     }
     return out;

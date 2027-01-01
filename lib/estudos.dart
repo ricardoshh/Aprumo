@@ -177,6 +177,12 @@ class Cronometro {
     );
   }
 
+  /// Instante, em milissegundos, em que o primeiro bloco teria começado sem
+  /// pausas. É o que o Android usa para avisar. 0 = não há bloco contando.
+  int inicioBlocos(DateTime agora) => pausas && rodando
+      ? agora.millisecondsSinceEpoch - corrido(agora).inMilliseconds
+      : 0;
+
   /// Só o tempo de estudo, sem os descansos de 5 minutos.
   Duration estudado(DateTime agora) {
     final t = corrido(agora).inMilliseconds;
@@ -315,6 +321,35 @@ class Estudos {
         .toList()
       ..sort((a, b) => a.proxima!.compareTo(b.proxima!));
   }
+
+  /// Revisões marcadas para um dia. As atrasadas aparecem em hoje.
+  List<Assunto> revisoesEm(DateTime dia) {
+    final n = diasEntre(hoje, dia);
+    if (n < 0) return const [];
+    if (n == 0) return paraRevisar;
+    final k = chaveDia(dia);
+    return d.assuntos.where((a) => a.proxima == k).toList();
+  }
+
+  List<Prova> provasEm(DateTime dia) {
+    final k = chaveDia(dia);
+    return d.provas.where((p) => p.dia == k).toList();
+  }
+
+  /// O que o aviso diário conta num dia: revisões que já estarão vencidas.
+  int vencidasEm(DateTime dia) {
+    final k = chaveDia(dia);
+    return d.assuntos
+        .where((a) => a.proxima != null && a.proxima!.compareTo(k) <= 0)
+        .length;
+  }
+
+  /// "prova hoje", "prova amanhã" ou vazio.
+  String avisoProva(DateTime dia) => provasEm(dia).isNotEmpty
+      ? 'prova hoje'
+      : provasEm(maisDias(dia, 1)).isNotEmpty
+          ? 'prova amanhã'
+          : '';
 
   int diasPara(Prova p) => diasEntre(hoje, DateTime.parse(p.dia));
 

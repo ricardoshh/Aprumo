@@ -129,7 +129,41 @@ object Agenda {
         return l
     }
 
+    private const val BLOCO = 25 * 60 * 1000L
+    private const val CICLO = 30 * 60 * 1000L
+
+    /** Modo foco 25/5 contando desde [inicio]; 0 para. */
+    fun foco(c: Context, inicio: Long, nome: String) {
+        prefs(c).edit().putLong("focoInicio", inicio).putString("focoNome", nome).apply()
+        if (inicio <= 0)
+            (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(15)
+        alarme(c, 8, "aprumo.FOCO", proximoBloco(c), true)
+    }
+
+    /** Quanto do ciclo de 30 minutos já passou, ou -1 se não há foco contando. */
+    private fun noCiclo(c: Context): Long {
+        val inicio = prefs(c).getLong("focoInicio", 0)
+        val passou = System.currentTimeMillis() - inicio
+        // Cronômetro esquecido ligado: depois de 4 horas não avisa mais.
+        if (inicio <= 0 || passou < 0 || passou > 8 * CICLO + 60000) return -1
+        return passou % CICLO
+    }
+
+    private fun proximoBloco(c: Context): Calendar? {
+        val r = noCiclo(c)
+        if (r < 0) return null
+        val falta = (if (r < BLOCO) BLOCO else CICLO) - r
+        return Calendar.getInstance().apply { timeInMillis = System.currentTimeMillis() + falta }
+    }
+
+    /** true = descanso, false = estudo, null = sem foco. */
+    fun descansando(c: Context): Boolean? {
+        val r = noCiclo(c)
+        return if (r < 0) null else r >= BLOCO
+    }
+
     fun agendar(c: Context) {
+        alarme(c, 8, "aprumo.FOCO", proximoBloco(c), true)
         alarme(c, 6, "aprumo.AGUA", proximaAgua(c), false)
         alarme(c, 7, "aprumo.SEMANA", proximoDomingo(c), false)
         var diario: Calendar? = null
@@ -157,6 +191,7 @@ class Lembrete : BroadcastReceiver() {
             "aprumo.LEMBRAR" -> avisar(c)
             "aprumo.AGUA" -> if (Agenda.horaDeAgua(c)) agua(c)
             "aprumo.SEMANA" -> semana(c)
+            "aprumo.FOCO" -> foco(c)
             "aprumo.BEBER" -> {
                 Agenda.beber(c, i.getIntExtra("ml", 300))
                 agua(c, respondeu = true)
@@ -203,6 +238,22 @@ class Lembrete : BroadcastReceiver() {
         gerente(c).notify(13, b.build())
     }
 
+    private fun foco(c: Context) {
+        val descanso = Agenda.descansando(c) ?: return
+        val nome = Agenda.prefs(c).getString("focoNome", "") ?: ""
+        val n = Agenda.canal(c, "foco", "Modo foco", NotificationManager.IMPORTANCE_HIGH)
+            .setSmallIcon(R.drawable.ic_aprumo)
+            .setContentTitle(if (descanso) "Hora de descansar" else "Volte ao estudo")
+            .setContentText(
+                if (descanso) "25 minutos feitos. Descanse 5."
+                else if (nome.isEmpty()) "Mais 25 minutos." else "Mais 25 minutos de $nome."
+            )
+            .setContentIntent(Agenda.abrirApp(c))
+            .setAutoCancel(true)
+            .build()
+        gerente(c).notify(15, n)
+    }
+
     private fun semana(c: Context) {
         val p = Agenda.prefs(c)
         // O texto só vale se foi calculado nesta semana.
@@ -227,20 +278,31 @@ class Lembrete : BroadcastReceiver() {
         val feito = d?.optBoolean("feito") ?: false
         val tarefas = d?.optInt("tarefas") ?: 0
         val contas = d?.optInt("contas") ?: 0
+        val revisoes = d?.optInt("revisoes") ?: 0
+        val prova = d?.optString("prova") ?: ""
         // Dia conhecido e sem nada a fazer: não incomoda.
-        if (d != null && (treino.isEmpty() || feito) && tarefas == 0 && contas == 0) return
+        if (d != null && (treino.isEmpty() || feito) && tarefas == 0 && contas == 0 &&
+            revisoes == 0 && prova.isEmpty()
+        ) return
         val titulo = when {
             d == null -> "Hora do treino"
             treino.isNotEmpty() && !feito -> "Hoje: $treino"
+            prova.isNotEmpty() -> prova.replaceFirstChar { it.uppercase() }
             tarefas > 0 -> "Suas tarefas de hoje"
+            revisoes > 0 -> "Hora de revisar"
             else -> "Contas para pagar"
         }
         val partes = ArrayList<String>()
+        if (prova.isNotEmpty() && treino.isNotEmpty() && !feito) partes.add(prova)
         if (tarefas > 0) partes.add(if (tarefas == 1) "1 tarefa" else "$tarefas tarefas")
         if (contas > 0) partes.add(if (contas == 1) "1 conta a pagar" else "$contas contas a pagar")
+        if (revisoes > 0) partes.add(if (revisoes == 1) "1 revisão" else "$revisoes revisões")
+        val lista = if (partes.size < 2) partes.joinToString()
+        else partes.dropLast(1).joinToString(", ") + " e " + partes.last()
         val texto = when {
             d == null -> "Abra o Aprumo para ver o treino de hoje."
-            partes.isNotEmpty() -> "Hoje também: " + partes.joinToString(" e ") + "."
+            partes.isNotEmpty() -> "Hoje também: $lista."
+            treino.isEmpty() || feito -> "Toque para abrir."
             else -> "Toque para começar."
         }
         val n = Agenda.canal(c, "lembrete", "Lembrete diário", NotificationManager.IMPORTANCE_HIGH)

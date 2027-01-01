@@ -19,7 +19,7 @@ class TelaEvolucao extends StatelessWidget {
 
   void _corrida(BuildContext context, Sessao s) =>
       Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => TelaCorrida(sessao: s)));
+          builder: (_) => TelaCorrida(sessao: s, armazem: armazem)));
 
   @override
   Widget build(BuildContext context) {

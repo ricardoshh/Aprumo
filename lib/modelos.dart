@@ -223,6 +223,9 @@ class Perfil {
   /// Aviso de domingo com o resumo da semana.
   bool resumoSemana;
 
+  /// Ruas por trás do percurso. Usa internet, por isso começa desligado.
+  bool mapaRuas;
+
   /// O pedido para mostrar avisos já foi feito.
   bool pediuAviso;
 
@@ -236,6 +239,16 @@ class Perfil {
 
   /// Distância que quer correr, em km. 0 = sem meta.
   double metaKm;
+
+  /// Dia em que a meta começou e quantos km corria sem parar nele.
+  String metaDesde;
+  double metaInicio;
+
+  /// A chegada na meta já foi comemorada.
+  bool metaFeita;
+
+  /// Um treino de corrida por semana vira o longo, rumo à meta.
+  bool ajustaCorrida;
 
   /// Segundos de contagem antes de o treino começar.
   int contagem;
@@ -274,6 +287,7 @@ class Perfil {
     this.aguaAte = 1320,
     this.aguaCada = 120,
     this.resumoSemana = true,
+    this.mapaRuas = false,
     this.pediuAviso = false,
     this.voz = true,
     this.ritmoVoz = 0.5,
@@ -281,6 +295,10 @@ class Perfil {
     this.contagem = 5,
     this.avisoKm = true,
     this.metaKm = 0,
+    this.metaDesde = '',
+    this.metaInicio = 0,
+    this.metaFeita = false,
+    this.ajustaCorrida = true,
     this.feminino = false,
     this.pele = 2,
     this.cabelo = 0,
@@ -323,6 +341,7 @@ class Perfil {
         'agAte': aguaAte,
         'agCada': aguaCada,
         'resSem': resumoSemana,
+        'mapa': mapaRuas,
         'pediu': pediuAviso,
         'voz': voz,
         'rvoz': ritmoVoz,
@@ -330,6 +349,10 @@ class Perfil {
         'cont': contagem,
         'avKm': avisoKm,
         'metaKm': metaKm,
+        'metaDe': metaDesde,
+        'metaIni': metaInicio,
+        'metaOk': metaFeita,
+        'ajCor': ajustaCorrida,
         'fem': feminino,
         'pele': pele,
         'cabelo': cabelo,
@@ -382,6 +405,7 @@ class Perfil {
       aguaAte: (j['agAte'] as num?)?.toInt() ?? 1320,
       aguaCada: (j['agCada'] as num?)?.toInt() ?? 120,
       resumoSemana: j['resSem'] as bool? ?? true,
+      mapaRuas: j['mapa'] as bool? ?? false,
       pediuAviso: j['pediu'] as bool? ?? false,
       voz: j['voz'] as bool? ?? true,
       ritmoVoz: (j['rvoz'] as num?)?.toDouble() ?? 0.5,
@@ -389,6 +413,10 @@ class Perfil {
       contagem: (j['cont'] as num?)?.toInt() ?? 5,
       avisoKm: j['avKm'] as bool? ?? true,
       metaKm: (j['metaKm'] as num?)?.toDouble() ?? 0,
+      metaDesde: j['metaDe'] as String? ?? '',
+      metaInicio: (j['metaIni'] as num?)?.toDouble() ?? 0,
+      metaFeita: j['metaOk'] as bool? ?? false,
+      ajustaCorrida: j['ajCor'] as bool? ?? true,
       feminino: j['fem'] as bool? ?? false,
       pele: (j['pele'] as num?)?.toInt() ?? 2,
       cabelo: (j['cabelo'] as num?)?.toInt() ?? 0,

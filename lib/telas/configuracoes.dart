@@ -55,6 +55,11 @@ class TelaConfiguracoes extends StatelessWidget {
                   '${p.voz ? 'Voz ligada' : 'Voz desligada'}, '
                       'começa em ${p.contagem} s',
                   TelaVoz(armazem: armazem)),
+              _Linha(
+                  Icons.map_outlined,
+                  'Mapa da corrida',
+                  p.mapaRuas ? 'Com as ruas' : 'Só a linha do percurso',
+                  TelaMapa(armazem: armazem)),
             ]),
             _Grupo('Dia a dia', [
               _Linha(
@@ -582,6 +587,31 @@ class _TelaVozState extends State<TelaVoz> {
       );
 }
 
+class TelaMapa extends StatelessWidget {
+  final Armazem armazem;
+  const TelaMapa({super.key, required this.armazem});
+
+  @override
+  Widget build(BuildContext context) => _Pagina(
+        armazem: armazem,
+        titulo: 'Mapa da corrida',
+        filhos: (context) => [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Mostrar as ruas'),
+            subtitle: const Text('Precisa de internet. O OpenStreetMap fica '
+                'sabendo a região da corrida, mas não recebe o seu percurso. '
+                'O mapa fica guardado no celular por 14 dias.'),
+            value: armazem.perfil!.mapaRuas,
+            onChanged: (v) {
+              armazem.perfil!.mapaRuas = v;
+              armazem.salvar();
+            },
+          ),
+        ],
+      );
+}
+
 class TelaLembrete extends StatelessWidget {
   final Armazem armazem;
   const TelaLembrete({super.key, required this.armazem});
@@ -923,7 +953,8 @@ class _AtualizacoesState extends State<_Atualizacoes> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Atualizar sozinho'),
             subtitle: const Text('Procura no GitHub uma vez por dia, no Wi-Fi. '
-                'É a única coisa que o app faz pela internet.'),
+                'Fora isso, o app só usa a internet para as ruas do mapa, se '
+                'você ligar.'),
             value: p.atualizarSozinho,
             onChanged: (v) {
               p.atualizarSozinho = v;

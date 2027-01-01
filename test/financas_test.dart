@@ -528,4 +528,24 @@ void main() {
     expect(v.conferidos.contains(w.itensFatura(k, jan + 2).single.chave(jan + 2)),
         isFalse);
   });
+
+  test('compra em andamento: a parcela atual cai na fatura de hoje', () {
+    final k = base().cartoes.first; // fecha 3, vence 10
+    // 15/01 cai na fatura de fevereiro; na 4ª parcela, a 1ª foi em novembro.
+    final d = k.compraDe(DateTime(2027, 1, 15), 4);
+    expect(d, DateTime(2026, 10, 15));
+    expect(k.faturaDe(d), jan + 1 - 3);
+    expect(k.compraDe(DateTime(2027, 1, 15), 1), DateTime(2027, 1, 15));
+    // Fecha 30: em fevereiro o dia 29 não existe e passaria do fechamento.
+    final q = Cartao(
+        id: 'q', nome: 'Q', limite: 0, fecha: 30, vence: 5, contaId: 'c',
+        desde: jan);
+    for (var dia = 1; dia <= 31; dia++) {
+      for (var n = 1; n <= 14; n++) {
+        final hoje = DateTime(2027, 3, dia);
+        expect(q.faturaDe(q.compraDe(hoje, n)), q.faturaDe(hoje) - (n - 1),
+            reason: 'dia $dia, parcela $n');
+      }
+    }
+  });
 }

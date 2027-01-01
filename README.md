@@ -19,7 +19,7 @@ Baixe o arquivo `.apk` da [última versão](../../releases/latest) (o que termin
 
 ## Privacidade
 
-O app não tem conta, anúncios nem coleta de dados. A única conexão que faz é com o GitHub, para saber se há versão nova. Dá para desligar nas Configurações.
+O app não tem conta, anúncios nem coleta de dados. Ele só usa a internet para duas coisas: saber no GitHub se há versão nova e, se você ligar, mostrar as ruas no mapa da corrida. As ruas vêm do [OpenStreetMap](https://www.openstreetmap.org/copyright), que fica sabendo a região, mas nunca recebe o seu percurso. As duas se desligam nas Configurações.
 
 ## Compilar
 

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'catalogo.dart';
+import 'corrida.dart';
 import 'modelos.dart';
 import 'recompensas.dart';
 
@@ -442,7 +443,46 @@ class Motor {
 
   static const _ritmoLeve = 'Ritmo em que você ainda consegue conversar.';
 
+  /// O treino mais longo da semana, rumo à meta de corrida.
+  Treino _longo(DateTime hoje) {
+    final en = energia(hoje);
+    final rit = this.ritmoMedido(hoje) ?? ritmoPadrao;
+    final plano = this.alvoDoLongo(hoje);
+    var km = plano * (en < 0 ? 0.7 : precisaAliviar(hoje) ? 0.8 : 1);
+    final limite = math.max(8.0, minutosDe(hoje) - 10.0);
+    final cortado = km * rit / 60 > limite + 0.5;
+    if (cortado) km = limite * 60 / rit;
+    final seg = math.max(60, (km * rit / 30 + 1e-6).floor() * 30);
+    final meio = [
+      _correr(seg, 'Corra sem parar', '${kmCurto(km)}. $_ritmoLeve'),
+    ];
+    // Longo ainda curto: completa com blocos leves.
+    if (seg < 720) {
+      final bloco = (seg / 60).round().clamp(2, 8) * 30;
+      for (var i = 1; i <= 3; i++) {
+        if ((seg + i * (bloco + 120)) / 60 > limite) break;
+        meio
+          ..add(_andar(120, 'Caminhe', 'Recupere o fôlego andando.'))
+          ..add(_correr(bloco, 'Corra leve', 'Só para completar. $_ritmoLeve'));
+      }
+    }
+    return _treinoCorrida(
+        '$tituloLongo: ${kmCurto(km)}',
+        cortado
+            ? 'Cortado para caber nos seus ${minutosDe(hoje)} minutos'
+            : km < plano - 0.005
+                ? 'Mais curto hoje, para recuperar'
+                : this.semanaDaMeta(hoje) % 4 == 0
+                    ? 'Semana mais leve, para o corpo absorver'
+                    : this.metaAlcancada(hoje)
+                        ? 'Para manter os ${kmCurto(p.metaKm)}'
+                        : 'Rumo aos ${kmCurto(p.metaKm)}',
+        en < 0,
+        meio);
+  }
+
   Treino _corrida(DateTime hoje, bool impacto) {
+    if (this.longoHoje(hoje)) return _longo(hoje);
     final base = d.capacidades['corrida']?.valor ?? 1.0;
     final en = energia(hoje);
     final r = base * (en < 0 ? 0.7 : precisaAliviar(hoje) ? 0.8 : 1);
@@ -483,19 +523,26 @@ class Motor {
         titulo = 'Tiros';
         resumo = '$tiros tiros de 1 minuto';
       } else {
-        final longa = n == 2;
+        // Com meta, o longo tem dia certo; os outros ficam mais leves.
+        final longa = n == 2 && !this.metaNoTreino;
         final min = math.min(limite, r * (longa ? 1.05 : 0.8)).round();
         titulo = longa ? 'Corrida longa' : 'Corrida contínua';
         resumo = '$min minutos sem parar';
         meio.add(_correr(min * 60, titulo, _ritmoLeve));
       }
     }
+    return _treinoCorrida(titulo, resumo, en < 0, meio);
+  }
+
+  /// Junta o aquecimento e a volta à calma.
+  Treino _treinoCorrida(
+      String titulo, String resumo, bool leve, List<Passo> meio) {
     return Treino(
       tipo: TipoTreino.corrida,
       titulo: titulo,
       resumo: resumo,
       chave: 'corrida',
-      leve: en < 0,
+      leve: leve,
       passos: [
         const Passo(
             tipo: TipoPasso.aquecer,
@@ -1029,8 +1076,20 @@ class Motor {
     final chave = treino.chave;
     if (chave != null && fundoPlan > 0 && !treino.leve) {
       final c = cap(chave, 1);
+      final naMeta = chave == 'corrida' && this.metaNoTreino;
+      // Voltou de uma pausa: recomeça do fôlego que sobrou.
+      if (naMeta) c.valor = math.max(1.0, c.valor * this.fatorPausa(agora));
       final antes = c.valor;
       ajustar(c, fundoFeito / fundoPlan, esforco, maxSobe: 0.06);
+      if (naMeta && esforco < 9) {
+        // O que correu de fato sem parar vale mais que a estimativa.
+        for (var i = 0; i < treino.passos.length && i < feitos.length; i++) {
+          final s = treino.passos[i];
+          if (s.tipo == TipoPasso.correr && feitos[i] >= s.alvo) {
+            c.valor = math.max(c.valor, feitos[i] / 60);
+          }
+        }
+      }
       if (c.valor > antes * 1.005) {
         novidades.add('O próximo treino de fôlego vem um pouco mais forte.');
       } else if (c.valor < antes * 0.995) {
@@ -1076,6 +1135,20 @@ class Motor {
               melhor: melhor[id] ?? 0, kg: kgs[id] ?? 0),
       ],
     ));
+
+    if (this.temMetaCorrida && treino.chave == 'corrida') {
+      if (p.metaDesde.isEmpty) {
+        p
+          ..metaDesde = chaveDia(agora)
+          ..metaInicio = this.kmHoje(agora);
+      }
+      if (!p.metaFeita && this.metaAlcancada(agora)) {
+        p.metaFeita = true;
+        novidades.add('Meta alcançada! Você já tem fôlego para '
+            '${kmCurto(p.metaKm)} sem parar. Escolha a próxima em Treino, '
+            'Evolução, Meta de corrida.');
+      }
+    }
 
     final semana = chaveDia(segundaDe(agora));
     var bonus = 0;

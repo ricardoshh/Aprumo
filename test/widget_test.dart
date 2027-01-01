@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aprumo/armazem.dart';
+import 'package:aprumo/estudos.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
 import 'package:aprumo/telas/configuracoes.dart';
 import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
+import 'package:aprumo/telas/meta_corrida.dart';
 import 'package:aprumo/telas/semana.dart';
+import 'package:aprumo/telas/financas_formularios.dart';
 import 'package:aprumo/widgets/boneco.dart';
+import 'package:aprumo/widgets/trajeto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Perfil perfil() => Perfil(
@@ -255,6 +259,7 @@ void main() {
       'Plano da semana',
       'Equipamento e saúde',
       'Voz e contagem',
+      'Mapa da corrida',
       'Água',
       'Avisos',
       'Segurança e backup',
@@ -465,5 +470,184 @@ void main() {
     await t.tap(find.text('3 h'));
     await t.pumpAndSettle();
     expect(a.perfil!.aguaCada, 180);
+  });
+
+  testWidgets('estudos só aparecem no Hoje com matéria', (t) async {
+    final a = await pronto(t);
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.pumpAndSettle();
+    await ate(t, find.text('Como dormiu?'));
+    expect(find.byTooltip('Começar a estudar'), findsNothing);
+    a.dados.estudos.materias.add(Materia(id: 'm', nome: 'Redes'));
+    a.dados.estudos.assuntos.add(Assunto(
+        id: 's',
+        materiaId: 'm',
+        nome: 'Modelo OSI',
+        proxima: chaveDia(DateTime.now())));
+    await a.salvar();
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byTooltip('Começar a estudar'));
+    await t.pumpAndSettle();
+    expect(find.text('Revisar Modelo OSI'), findsOneWidget);
+    expect(find.text('1 revisão no dia'), findsOneWidget);
+    await t.tap(find.text('Revisar Modelo OSI'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Estudos'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('calendário mostra prova e revisão no dia certo', (t) async {
+    final a = await pronto(t);
+    final hoje = DateTime.now();
+    // O primeiro dia do mês que vem já abre selecionado.
+    final dia = chaveDia(DateTime(hoje.year, hoje.month + 1, 1));
+    a.dados.estudos
+      ..materias.add(Materia(id: 'm', nome: 'Redes'))
+      ..provas.add(Prova(id: 'p', nome: 'Concurso', dia: dia))
+      ..assuntos.add(Assunto(
+          id: 's', materiaId: 'm', nome: 'Modelo OSI', proxima: dia));
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Tarefas')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Calendário'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Calendário'));
+    await t.pumpAndSettle();
+    expect(find.text('Concurso'), findsNothing);
+    expect(find.text('Revisar Modelo OSI'), findsNothing);
+    await t.ensureVisible(find.byTooltip('Próximo mês'));
+    await t.tap(find.byTooltip('Próximo mês'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Revisar Modelo OSI'), 150,
+        scrollable: find
+            .byWidgetPredicate((w) =>
+                w is Scrollable && w.axisDirection == AxisDirection.down)
+            .first);
+    await t.pumpAndSettle();
+    expect(find.text('Concurso'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('meta de corrida marca a semana atual', (t) async {
+    final a = await pronto(t);
+    a.perfil!
+      ..metaKm = 5
+      ..metaInicio = 0.1
+      ..metaDesde = chaveDia(maisDias(DateTime.now(), -14));
+    await ir(t, a, TelaMetaCorrida(armazem: a));
+    await ate(t, find.text('Semana 3\nagora'));
+    expect(find.text('Semana 2'), findsNothing);
+    await ate(t, find.text('Ajustar meus treinos'));
+    final antes = a.perfil!.ajustaCorrida;
+    await t.tap(find.text('Ajustar meus treinos'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.ajustaCorrida, !antes);
+    expect(t.takeException(), isNull);
+  });
+
+  Sessao corrida(String pontos) => Sessao(
+      dia: chaveDia(DateTime.now()),
+      tipo: TipoTreino.corrida,
+      titulo: 'Corrida',
+      minutos: 20,
+      pontos: 0,
+      esforco: 6,
+      razao: 1,
+      km: 2.5,
+      pontosGps: pontos);
+
+  testWidgets('corrida sem GPS abre sem mapa', (t) async {
+    final a = await pronto(t);
+    await ir(t, a, TelaCorrida(sessao: corrida(''), armazem: a));
+    expect(find.textContaining('Sem percurso'), findsOneWidget);
+    expect(find.byType(Trajeto), findsNothing);
+    expect(find.text('Mostrar as ruas'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('as ruas só ligam depois da explicação', (t) async {
+    final a = await pronto(t);
+    await ir(
+        t,
+        a,
+        TelaCorrida(
+            sessao: corrida('-3.10,-60.02;-3.101,-60.021;-3.103,-60.02'),
+            armazem: a));
+    expect(find.byType(Trajeto), findsOneWidget);
+    expect(a.perfil!.mapaRuas, isFalse);
+    await t.tap(find.text('Mostrar as ruas'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('OpenStreetMap'), findsOneWidget);
+    await t.tap(find.text('Cancelar'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.mapaRuas, isFalse);
+    expect(find.byType(TrajetoNoMapa), findsNothing);
+
+    await t.tap(find.text('Mostrar as ruas'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mostrar'));
+    // Sem pumpAndSettle: a barra de carga anima enquanto espera a rede, que
+    // nos testes não existe.
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(a.perfil!.mapaRuas, isTrue);
+    expect(find.byType(TrajetoNoMapa), findsOneWidget);
+    expect(find.text('© OpenStreetMap'), findsOneWidget);
+    await t.tap(find.text('Esconder as ruas'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.mapaRuas, isFalse);
+    expect(find.byType(Trajeto), findsOneWidget);
+    expect(t.takeException(), isNull);
+    // Encerra a espera de qualquer pedido que tenha ficado na fila.
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 25));
+  });
+
+  testWidgets('parcela de 27 em 12 vezes vira compra de 324', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco'));
+    f.cartoes.add(Cartao(
+        id: 'k',
+        nome: 'Roxo',
+        limite: 500000,
+        fecha: 3,
+        vence: 10,
+        contaId: 'c',
+        desde: mesDe(DateTime.now())));
+    await ir(t, a, FormLancamento(armazem: a, cartaoId: 'k'));
+    Future<void> tocar(Finder x) async {
+      if (x.evaluate().isEmpty) {
+        await t.scrollUntilVisible(x, 200,
+            scrollable: find
+                .descendant(
+                    of: find.byType(ListView).last,
+                    matching: find.byType(Scrollable))
+                .first);
+      }
+      await t.ensureVisible(x);
+      await t.pumpAndSettle();
+      await t.tap(x);
+      await t.pumpAndSettle();
+    }
+
+    await t.enterText(find.byType(TextField).first, '27');
+    await tocar(find.byType(DropdownMenu<int>));
+    final doze = find.text('Em 12 vezes').last;
+    await tocar(doze);
+    expect(find.text('12 x ${reais(225)} = ${reais(2700)}'), findsOneWidget);
+    await tocar(find.text('De cada parcela'));
+    expect(find.text('12 x ${reais(2700)} = ${reais(32400)}'), findsOneWidget);
+    await tocar(find.byTooltip('Próxima parcela'));
+    await tocar(find.text('Salvar'));
+    final l = f.lancamentos.single;
+    expect([l.valor, l.parcelas, l.parcela(0), l.parcela(11)],
+        [32400, 12, 2700, 2700]);
+    final x = Caixa(f, DateTime.now());
+    final item =
+        x.itensFatura(f.cartoes.first, x.faturaAberta(f.cartoes.first)).single;
+    expect([item.valor, item.detalhe], [2700, 'parcela 2 de 12']);
   });
 }

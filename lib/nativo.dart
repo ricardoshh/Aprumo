@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import 'config.dart';
+import 'estudos.dart';
 import 'financas.dart';
 import 'modelos.dart';
 import 'motor.dart';
@@ -55,6 +56,7 @@ class Nativo {
     };
     final caixa = Caixa(m.d.financas, hoje);
     final vencer = caixa.aVencer(14);
+    final estudos = Estudos(m.d.estudos, hoje);
     final agenda = <String, dynamic>{};
     for (var i = 0; i < 14; i++) {
       final dia = maisDias(hoje, i);
@@ -72,11 +74,14 @@ class Nativo {
         'contas': vencer
             .where((x) => i == 0 ? x.dia.compareTo(k) <= 0 : x.dia == k)
             .length,
+        'revisoes': estudos.vencidasEm(dia),
+        'prova': estudos.avisoProva(dia),
         'sequencia': i <= 1 ? seq : 0,
         'agua': m.d.diario[k]?.agua ?? 0,
         'meta': m.metaAgua(dia),
       };
     }
+    await foco(m.d.estudos);
     final semana = Semana(m, hoje);
     await _chamar<void>('sincronizar', {
       'aguaAviso': m.p.aguaAviso,
@@ -91,6 +96,16 @@ class Nativo {
       'minuto': m.p.lembreteMin,
       'repo': repositorioGitHub,
       'atualizar': m.p.atualizarSozinho,
+    });
+  }
+
+  /// Marca, ou cancela, o aviso do fim de cada bloco do modo foco.
+  static Future<void> foco(DadosEstudos d) {
+    final agora = DateTime.now();
+    final c = d.cronometro;
+    return _chamar<void>('foco', {
+      'inicio': c?.inicioBlocos(agora) ?? 0,
+      'nome': Estudos(d, agora).materia(c?.materiaId)?.nome ?? '',
     });
   }
 

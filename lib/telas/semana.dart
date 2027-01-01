@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../estudos.dart';
 import '../financas.dart';
 import '../modelos.dart';
 import '../semana.dart';
@@ -112,6 +113,9 @@ class _TelaSemanaState extends State<TelaSemana> {
               r(s.gasto),
               'compras e contas pagas',
               _dif(s.gasto, a.gasto, r)),
+          if (s.estudo > 0 || a.estudo > 0)
+            _linha(Icons.school_outlined, 'Estudos', duracao(s.estudo),
+                'estudados', _dif(s.estudo, a.estudo, duracao)),
           _linha(Icons.checklist, 'Tarefas', '${s.tarefas}', 'concluídas',
               _dif(s.tarefas, a.tarefas, (v) => '$v')),
           if (s.minutos > 0) ...[

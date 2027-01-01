@@ -11,6 +11,7 @@ import '../recompensas.dart';
 import '../widgets/boneco.dart';
 import '../widgets/comuns.dart';
 import 'dialogos.dart';
+import 'estudos.dart';
 import 'fim_treino.dart';
 import 'financas_formularios.dart';
 import 'habitos.dart';
@@ -172,6 +173,11 @@ class TelaHoje extends StatelessWidget {
             anim: 'polichinelo',
             titulo: 'Treino do dia feito',
             texto: 'Agora é comer bem e dormir.',
+          ),
+        if (armazem.dados.estudos.materias.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: CartaoEstudoHoje(armazem: armazem),
           ),
         if (vencer.isNotEmpty) ...[
           const TituloSecao('Contas a pagar'),

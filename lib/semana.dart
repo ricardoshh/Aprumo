@@ -1,3 +1,4 @@
+import 'estudos.dart';
 import 'financas.dart';
 import 'foco.dart';
 import 'modelos.dart';
@@ -85,8 +86,18 @@ class Semana {
   late final int tarefas = m.d.tarefas
       .fold(0, (a, t) => a + t.feitas.where(_dentro).length);
 
+  /// Minutos estudados.
+  late final int estudo = m.d.estudos.registros
+      .where((r) => _dentro(r.dia))
+      .fold(0, (a, r) => a + r.minutos);
+
   bool get vazia =>
-      sessoes.isEmpty && sono == 0 && agua == 0 && gasto == 0 && tarefas == 0;
+      sessoes.isEmpty &&
+      sono == 0 &&
+      agua == 0 &&
+      gasto == 0 &&
+      tarefas == 0 &&
+      estudo == 0;
 
   /// Uma linha para o aviso de domingo. Aparece fora do app: com a trava ou os
   /// valores ocultos, não mostra dinheiro.
@@ -97,6 +108,7 @@ class Semana {
         'Treinou em $diasFeitos de $diasPrevistos dias'
       else if (sessoes.isNotEmpty)
         '${sessoes.length} ${sessoes.length == 1 ? 'treino' : 'treinos'}',
+      if (estudo > 0) 'estudou ${duracao(estudo)}',
       if (sono > 0) 'dormiu ${_horas(sono)} em média',
       if (gasto > 0 && !m.d.financas.ocultar && !m.p.trava)
         'gastou ${reais(gasto)}',

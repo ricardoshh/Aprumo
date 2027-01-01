@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../estudos.dart';
 import '../financas.dart';
 import '../modelos.dart';
 import '../widgets/comuns.dart';
+import 'estudos.dart';
 import 'financas.dart';
 import 'financas_formularios.dart';
 import 'tarefas.dart';
@@ -45,6 +47,9 @@ class _CalendarioState extends State<Calendario> {
     final feitos = a.dados.sessoes.where((s) => s.dia == k).toList();
     final tarefas = m.tarefasDo(_dia);
     final doDia = mov[k] ?? const <Movimento>[];
+    final estudos = Estudos(a.dados.estudos, _hoje);
+    final provas = estudos.provasEm(_dia);
+    final revisoes = estudos.revisoesEm(_dia);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,11 +86,16 @@ class _CalendarioState extends State<Calendario> {
         const SizedBox(height: 8),
         Wrap(
           spacing: 16,
+          runSpacing: 4,
           children: [
-            for (final (i, n) in const [
+            for (final (i, n) in [
               (Icons.fitness_center, 'Treino'),
               (Icons.check_box_outlined, 'Tarefa'),
               (Icons.payments_outlined, 'Dinheiro'),
+              if (a.dados.estudos.materias.isNotEmpty) ...[
+                (Icons.event_note_outlined, 'Prova'),
+                (Icons.school_outlined, 'Revisão'),
+              ],
             ])
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -106,8 +116,34 @@ class _CalendarioState extends State<Calendario> {
             ),
           ],
         ),
-        if (treinos.isEmpty && feitos.isEmpty && tarefas.isEmpty && doDia.isEmpty)
+        if (treinos.isEmpty &&
+            feitos.isEmpty &&
+            tarefas.isEmpty &&
+            doDia.isEmpty &&
+            provas.isEmpty &&
+            revisoes.isEmpty)
           Text('Nada neste dia.', style: t.bodyLarge),
+        for (final p in provas)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.event_note_outlined),
+            title: Text(p.nome),
+            subtitle: Text([
+              'Prova',
+              if (estudos.materia(p.materiaId) case final m?) m.nome,
+            ].join(', ')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => abrirEstudos(context, a),
+          ),
+        for (final r in revisoes)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.school_outlined),
+            title: Text('Revisar ${r.nome}'),
+            subtitle: Text(estudos.materia(r.materiaId)?.nome ?? 'Revisão'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => abrirEstudos(context, a),
+          ),
         for (final s in feitos)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -165,7 +201,20 @@ class _CalendarioState extends State<Calendario> {
     final treino = treinou || (!passado && m.tiposDoDia(dia).isNotEmpty);
     final tarefa = m.tarefasDo(dia).isNotEmpty;
     final dinheiro = mov[k]?.isNotEmpty ?? false;
+    final estudos = Estudos(a.dados.estudos, _hoje);
+    final prova = estudos.provasEm(dia).isNotEmpty;
+    final revisao = estudos.revisoesEm(dia).isNotEmpty;
     final cor = sel ? cores.onPrimary : cores.onSurface;
+    final icones = [
+      if (treino) treinou ? Icons.check_circle : Icons.fitness_center,
+      if (prova) Icons.event_note_outlined,
+      if (tarefa) Icons.check_box_outlined,
+      if (dinheiro) Icons.payments_outlined,
+      if (revisao) Icons.school_outlined,
+    ];
+    // Cabem três por dia; passando disso, o último vira um "mais".
+    final visiveis =
+        icones.length <= 3 ? icones : [...icones.take(2), Icons.add];
     return Semantics(
       button: true,
       selected: sel,
@@ -174,6 +223,8 @@ class _CalendarioState extends State<Calendario> {
         if (treino) treinou ? 'treino feito' : 'treino previsto',
         if (tarefa) 'tarefa',
         if (dinheiro) 'dinheiro',
+        if (prova) 'prova',
+        if (revisao) 'revisão',
       ].join(', '),
       child: ExcludeSemantics(
         child: Padding(
@@ -209,18 +260,8 @@ class _CalendarioState extends State<Calendario> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (treino)
-                            Icon(
-                                treinou
-                                    ? Icons.check_circle
-                                    : Icons.fitness_center,
-                                size: 12,
-                                color: cor),
-                          if (tarefa)
-                            Icon(Icons.check_box_outlined,
-                                size: 12, color: cor),
-                          if (dinheiro)
-                            Icon(Icons.payments_outlined, size: 12, color: cor),
+                          for (final i in visiveis)
+                            Icon(i, size: 12, color: cor),
                         ],
                       ),
                     ),

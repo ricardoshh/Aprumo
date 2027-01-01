@@ -138,6 +138,69 @@ void main() {
     expect(d.provas.single.materiaId, isNull);
   });
 
+  test('calendário e aviso: provas e revisões nos dias certos', () {
+    final d = base();
+    d.provas.add(Prova(id: 'x', nome: 'Final', dia: '2027-01-17'));
+    d.assuntos.addAll([
+      Assunto(id: '1', materiaId: 'r', nome: 'DNS', proxima: '2027-01-12'),
+      Assunto(id: '2', materiaId: 'r', nome: 'NAT', proxima: '2027-01-16'),
+      Assunto(id: '3', materiaId: 'r', nome: 'ARP', proxima: null),
+    ]);
+    final x = Estudos(d, hoje);
+    List<String> em(int dia) =>
+        [for (final a in x.revisoesEm(DateTime(2027, 1, dia))) a.nome];
+    expect([em(12), em(15), em(16), em(17)], [<String>[], ['DNS'], ['NAT'], <String>[]]);
+    expect(x.provasEm(DateTime(2027, 1, 17)).single.nome, 'Final');
+    expect([for (final n in [15, 16, 20]) x.vencidasEm(DateTime(2027, 1, n))],
+        [1, 2, 2]);
+    expect([for (final n in [15, 16, 17, 18]) x.avisoProva(DateTime(2027, 1, n))],
+        ['', 'prova amanhã', 'prova hoje', '']);
+  });
+
+  test('início dos blocos desconta a pausa, e só vale no modo foco', () {
+    final ini = DateTime(2027, 1, 15, 9);
+    DateTime em(int m) => ini.add(Duration(minutes: m));
+    final c = Cronometro.iniciar('p', ini, pausas: true);
+    expect(c.inicioBlocos(em(10)), ini.millisecondsSinceEpoch);
+    c.pausar(em(10));
+    expect(c.inicioBlocos(em(12)), 0);
+    c.continuar(em(40)); // parou 30 minutos
+    expect(c.inicioBlocos(em(45)), em(30).millisecondsSinceEpoch);
+    expect(Cronometro.iniciar('p', ini).inicioBlocos(em(5)), 0);
+  });
+
+  testWidgets('cartão da tela Hoje: sugere, e com cronômetro mostra o tempo',
+      (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final a = await Armazem.abrir();
+    final agora = DateTime.now();
+    a.dados.estudos
+      ..materias.add(Materia(id: 'r', nome: 'Redes', metaMin: 300))
+      ..provas.addAll([
+        Prova(id: 'x', nome: 'Final', dia: chaveDia(maisDias(agora, 3))),
+      ]);
+    Future<void> abrir() => t.pumpWidget(MaterialApp(
+        key: UniqueKey(),
+        home: Scaffold(body: CartaoEstudoHoje(armazem: a))));
+    await abrir();
+    expect(find.text('Estudar Redes'), findsOneWidget);
+    expect(find.text('Final: faltam 3 dias'), findsOneWidget);
+    await t.tap(find.byTooltip('Começar a estudar'));
+    await t.pumpAndSettle();
+    expect(find.text('Iniciar'), findsOneWidget);
+
+    a.dados.estudos.cronometro = Cronometro(
+        materiaId: 'r', dia: chaveDia(agora), acumulado: 754000, desde: null);
+    await abrir();
+    expect(find.text('12:34'), findsOneWidget);
+    expect(find.text('Pausado'), findsOneWidget);
+    expect(find.byTooltip('Começar a estudar'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('cadastra matéria, inicia e pausa o cronômetro', (t) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = const Size(1080, 2340);

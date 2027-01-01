@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../armazem.dart';
 import '../estudos.dart';
 import '../modelos.dart';
+import '../nativo.dart';
 import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
 
@@ -31,6 +32,131 @@ String _contagem(int dias) => switch (dias) {
       1 => 'Amanhã',
       _ => 'Faltam $dias dias',
     };
+
+String _relogio(Duration x) {
+  String dois(int n) => n.toString().padLeft(2, '0');
+  return '${x.inHours > 0 ? '${x.inHours}:' : ''}'
+      '${dois(x.inMinutes % 60)}:${dois(x.inSeconds % 60)}';
+}
+
+void comecarEstudo(BuildContext context, Armazem armazem, [Materia? m]) =>
+    showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => _Comecar(armazem: armazem, materia: m));
+
+void abrirEstudos(BuildContext context, Armazem armazem) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('Estudos')),
+              body: SafeArea(child: TelaEstudos(armazem: armazem)),
+            )));
+
+/// Na tela Hoje: o que estudar agora, ou o tempo que está contando.
+class CartaoEstudoHoje extends StatefulWidget {
+  final Armazem armazem;
+  const CartaoEstudoHoje({super.key, required this.armazem});
+
+  @override
+  State<CartaoEstudoHoje> createState() => _CartaoEstudoHojeState();
+}
+
+class _CartaoEstudoHojeState extends State<CartaoEstudoHoje> {
+  Timer? _timer;
+  DadosEstudos get d => widget.armazem.dados.estudos;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (d.cronometro?.rodando ?? false) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final agora = DateTime.now();
+    final x = Estudos(d, agora);
+    final c = d.cronometro;
+    final s = x.sugestao;
+    final m = c == null ? s?.materia : x.materia(c.materiaId);
+    final revisar = x.paraRevisar.length;
+    final provas = x.proximasProvas;
+    final prova = provas.isNotEmpty && x.diasPara(provas.first) <= 14
+        ? provas.first
+        : null;
+    final linhas = [
+      if (c != null)
+        !c.rodando
+            ? 'Pausado'
+            : c.pausas && c.fase(agora).$1
+                ? 'Descanso'
+                : 'Estudando agora'
+      else if (s?.revisao != null && m != null)
+        m.nome
+      else if (s == null)
+        'Metas da semana batidas.',
+      if (revisar > 0)
+        revisar == 1 ? '1 revisão no dia' : '$revisar revisões no dia',
+      if (prova != null)
+        '${prova.nome}: ${_contagem(x.diasPara(prova)).toLowerCase()}',
+    ];
+    return Material(
+      color: cores.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(28),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => abrirEstudos(context, widget.armazem),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(Icons.school_outlined, size: 28, color: cores.primary),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        c != null
+                            ? m?.nome ?? 'Estudo'
+                            : s?.revisao != null
+                                ? 'Revisar ${s!.revisao!.nome}'
+                                : m != null
+                                    ? 'Estudar ${m.nome}'
+                                    : 'Estudos',
+                        style: t.titleMedium),
+                    for (final l in linhas) Text(l),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (c != null)
+                Text(
+                    _relogio(c.pausas ? c.fase(agora).$2 : c.estudado(agora)),
+                    style: t.headlineSmall?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()]))
+              else
+                IconButton.filled(
+                    tooltip: 'Começar a estudar',
+                    onPressed: () => comecarEstudo(context, widget.armazem, m),
+                    icon: const Icon(Icons.play_arrow)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Matérias, tempo de estudo, provas e revisões. Fica dentro da aba Tarefas.
 class TelaEstudos extends StatelessWidget {
@@ -318,7 +444,7 @@ class TelaEstudos extends StatelessWidget {
           builder: (_) => w);
 
   void _comecar(BuildContext context, Materia? m) =>
-      _folha(context, _Comecar(armazem: armazem, materia: m));
+      comecarEstudo(context, armazem, m);
   void _materia(BuildContext context, [Materia? m]) =>
       _folha(context, _FormMateria(armazem: armazem, materia: m));
   void _prova(BuildContext context, [Prova? p]) =>
@@ -366,16 +492,11 @@ class _CartaoCronometroState extends State<_CartaoCronometro> {
     super.dispose();
   }
 
-  String _relogio(Duration x) {
-    String dois(int n) => n.toString().padLeft(2, '0');
-    return '${x.inHours > 0 ? '${x.inHours}:' : ''}'
-        '${dois(x.inMinutes % 60)}:${dois(x.inSeconds % 60)}';
-  }
-
   Future<void> _terminar() async {
     final agora = DateTime.now();
     final c = d.cronometro!..pausar(agora);
     final min = c.estudado(agora).inMinutes;
+    Nativo.foco(d);
     await widget.armazem.salvar();
     if (!mounted) return;
     if (min == 0) {
@@ -447,6 +568,7 @@ class _CartaoCronometroState extends State<_CartaoCronometro> {
                       c.rodando
                           ? c.pausar(DateTime.now())
                           : c.continuar(DateTime.now());
+                      Nativo.foco(d);
                       widget.armazem.salvar();
                     },
                     child: Text(c.rodando ? 'Pausar' : 'Continuar'),
@@ -583,7 +705,8 @@ class _ComecarState extends State<_Comecar> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Modo foco 25/5'),
           subtitle: const Text('25 minutos de estudo e 5 de descanso, '
-              'repetindo. O descanso não conta.'),
+              'repetindo, com aviso mesmo de app fechado. O descanso não '
+              'conta.'),
           value: _pausas,
           onChanged: (v) => setState(() => _pausas = v),
         ),
@@ -592,8 +715,10 @@ class _ComecarState extends State<_Comecar> {
           onPressed: () {
             d.cronometro =
                 Cronometro.iniciar(_mat, DateTime.now(), pausas: _pausas);
+            Nativo.foco(d);
             widget.armazem.salvar();
             Navigator.of(context).pop();
+            if (_pausas) Nativo.pedirNotificacao();
           },
           child: const Text('Iniciar'),
         ),

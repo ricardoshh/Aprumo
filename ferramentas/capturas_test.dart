@@ -1,6 +1,8 @@
 // Gera uma imagem de cada tela, com dados de exemplo. Não toca nos seus dados.
 // flutter test ferramentas/capturas_test.dart --update-goldens
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +22,7 @@ import 'package:aprumo/telas/semana.dart';
 import 'package:aprumo/telas/treino_guiado.dart';
 import 'package:aprumo/telas/trilha.dart';
 import 'package:aprumo/widgets/boneco.dart';
+import 'package:aprumo/widgets/trajeto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _fontes() async {
@@ -199,6 +202,30 @@ Future<Armazem> _exemplo() async {
   return a;
 }
 
+/// Um quadro de mapa inventado: quarteirões, uma avenida e um rio.
+Future<Uint8List> _quadroFalso() async {
+  final g = ui.PictureRecorder();
+  final c = Canvas(g);
+  c.drawColor(const Color(0xFFF2EFE9), BlendMode.src);
+  final rua = Paint()
+    ..color = Colors.white
+    ..strokeWidth = 12;
+  for (var i = 32.0; i < 256; i += 64) {
+    c.drawLine(Offset(i, 0), Offset(i, 256), rua);
+    c.drawLine(Offset(0, i), Offset(256, i), rua);
+  }
+  c.drawLine(const Offset(0, 128), const Offset(256, 128),
+      Paint()
+        ..color = const Color(0xFFF7D28B)
+        ..strokeWidth = 18);
+  c.drawRect(const Rect.fromLTWH(170, 170, 40, 40),
+      Paint()..color = const Color(0xFFB9DDB0));
+  final i = await g.endRecording().toImage(256, 256);
+  return (await i.toByteData(format: ui.ImageByteFormat.png))!
+      .buffer
+      .asUint8List();
+}
+
 void main() {
   setUpAll(_fontes);
   late Armazem a;
@@ -298,6 +325,23 @@ void main() {
     await foto(t, '10_fatura');
     await ir(t, FormLancamento(armazem: a, cartaoId: 'k'));
     await foto(t, '11_lancar');
+    await t.enterText(find.byType(TextField).first, '27');
+    await t.ensureVisible(find.byType(DropdownMenu<int>));
+    await t.tap(find.byType(DropdownMenu<int>));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Em 12 vezes').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Em 12 vezes').last);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('De cada parcela'));
+    await t.tap(find.text('De cada parcela'));
+    await t.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await t.ensureVisible(find.byTooltip('Próxima parcela'));
+      await t.tap(find.byTooltip('Próxima parcela'));
+      await t.pumpAndSettle();
+    }
+    await foto(t, '11b_parcelas');
     await ir(t, FormFixa(armazem: a, fixa: a.dados.financas.fixas[2]));
     await foto(t, '12_emprestimo');
     await ir(t, TelaFixas(armazem: a));
@@ -420,6 +464,148 @@ void main() {
       await foto(
           t, b == Brightness.light ? '22_bonecos' : '22b_bonecos_escuro');
     }
+  });
+  testWidgets('corrida e mapa', (t) async {
+    await abrir(t, altura: 1050);
+    final s = a.dados.sessoes.lastWhere((s) => s.pontosGps.contains(';'));
+    await ir(t, TelaCorrida(sessao: s, armazem: a));
+    await foto(t, '30_corrida');
+
+    final png = (await t.runAsync(_quadroFalso))!;
+    await ir(
+        t,
+        Scaffold(
+          appBar: AppBar(title: const Text('Corrida com ruas')),
+          body: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TrajetoNoMapa(s.pontosGps,
+                  parciais: s.parciais, buscar: (_) async => png),
+              const SizedBox(height: 10),
+              const LegendaTrajeto(porRitmo: true, noMapa: true),
+            ],
+          ),
+        ));
+    // Decodificar imagem é trabalho de verdade, fora do relógio do teste.
+    for (var i = 0; i < 20; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await t.pump();
+    }
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await foto(t, '30b_corrida_ruas');
+  });
+  testWidgets('estudos no hoje e no calendário', (t) async {
+    final hoje = DateTime.now();
+    final e = a.dados.estudos;
+    e.provas.add(Prova(
+        id: 'p2',
+        nome: 'Simulado de redes',
+        dia: chaveDia(hoje),
+        materiaId: 'm2'));
+    await abrir(t, altura: 2200);
+    await foto(t, '31_hoje_estudos');
+    await aba(t, 'Tarefas');
+    await t.tap(find.text('Calendário'));
+    await t.pumpAndSettle();
+    await foto(t, '32_calendario_estudos');
+  });
+  testWidgets('meta de corrida no meio do plano', (t) async {
+    a.perfil!
+      ..metaInicio = 1.2
+      ..metaDesde = chaveDia(maisDias(DateTime.now(), -35));
+    await abrir(t, altura: 1500);
+    await ir(t, TelaMetaCorrida(armazem: a));
+    await foto(t, '33_meta_semana');
+  });
+  // Aqui e não em test/, porque só aqui a letra tem a largura de verdade.
+  testWidgets('letra grande em tela estreita não estoura', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 3000);
+    t.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final erros = <String>[];
+    var onde = 'Hoje';
+    final antes = FlutterError.onError;
+    FlutterError.onError = (d) {
+      final lugar = RegExp(r'[\w/]+\.dart:\d+:\d+').firstMatch('$d')?[0];
+      erros.add('$onde: ${d.exceptionAsString().split('\n').first} $lugar');
+    };
+    try {
+      await t.pumpWidget(MeuApp(armazem: a));
+      await t.pumpAndSettle();
+      for (final n in ['Treino', 'Tarefas', 'Finanças', 'Perfil']) {
+        onde = n;
+        await aba(t, n);
+        final abas = switch (n) {
+          'Treino' => ['Recordes', 'Corpo', 'Exercícios'],
+          'Finanças' => ['Extrato', 'Contas', 'Planejar'],
+          _ => const <String>[],
+        };
+        for (final x in abas) {
+          onde = '$n, $x';
+          final f =
+              find.descendant(of: find.byType(TabBar), matching: find.text(x));
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await guia(t, x);
+        }
+        if (n == 'Tarefas') {
+          for (final x in ['Metas', 'Calendário', 'Estudos']) {
+            onde = '$n, $x';
+            await t.ensureVisible(find.text(x).first);
+            await t.pumpAndSettle();
+            await t.tap(find.text(x).first);
+            await t.pumpAndSettle();
+          }
+        }
+      }
+      final f = a.dados.financas;
+      final c = f.cartoes.first;
+      final corrida =
+          a.dados.sessoes.lastWhere((s) => s.pontosGps.contains(';'));
+      for (final w in <Widget>[
+        TelaConfiguracoes(armazem: a),
+        TelaDadosPessoais(armazem: a),
+        TelaPersonagem(armazem: a),
+        TelaPlano(armazem: a),
+        TelaEquipamento(armazem: a),
+        TelaVoz(armazem: a),
+        TelaMapa(armazem: a),
+        TelaLembrete(armazem: a),
+        TelaSeguranca(armazem: a),
+        TelaAtualizacoes(armazem: a),
+        TelaSono(armazem: a),
+        TelaAgua(armazem: a),
+        TelaSemana(armazem: a),
+        TelaTrilha(armazem: a),
+        TelaMetaCorrida(armazem: a),
+        TelaCorrida(sessao: corrida, armazem: a),
+        TelaFatura(armazem: a, cartao: c, mes: c.desde),
+        TelaFixas(armazem: a),
+        TelaAno(armazem: a),
+        TelaDividas(armazem: a),
+        TelaCategorias(armazem: a),
+        TelaCategoria(
+            armazem: a, categoria: 'Mercado', mes: mesDe(DateTime.now())),
+        FormLancamento(armazem: a, cartaoId: 'k'),
+        FormFixa(armazem: a),
+        FormCartao(armazem: a),
+        FormConta(armazem: a),
+        FormObjetivo(armazem: a),
+      ]) {
+        onde = '${w.runtimeType}';
+        final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+        await ir(t, w);
+        nav.pop();
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+      }
+    } finally {
+      FlutterError.onError = antes;
+    }
+    expect(erros, isEmpty, reason: erros.join('\n'));
   });
   testWidgets('perfil e escuro', (t) async {
     await abrir(t, altura: 2600);

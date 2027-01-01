@@ -116,6 +116,18 @@ class Cartao {
     return vence > fecha ? fechamento : fechamento + 1;
   }
 
+  /// Dia da compra para que a fatura de [dia] já receba a parcela [atual].
+  DateTime compraDe(DateTime dia, int atual) {
+    if (atual <= 1) return dia;
+    final fatura = faturaDe(dia) - (atual - 1);
+    final d = diaNoMes(mesDe(dia) - (atual - 1), dia.day);
+    // Mês mais curto pode passar do fechamento: fica na véspera dele.
+    return faturaDe(d) == fatura
+        ? d
+        : DateTime(fechaEm(fatura).year, fechaEm(fatura).month,
+            fechaEm(fatura).day - 1);
+  }
+
   DateTime venceEm(int fatura) => diaNoMes(fatura, vence);
   DateTime fechaEm(int fatura) =>
       diaNoMes(vence > fecha ? fatura : fatura - 1, fecha);

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:aprumo/estudos.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/modelos.dart';
 import 'package:aprumo/motor.dart';
@@ -123,6 +124,23 @@ void main() {
     final s = Semana(cheia(), sexta);
     expect(s.gasto, 5000 + 30000 + 7000);
     expect(s.anterior.gasto, 9000);
+  });
+
+  test('estudo da semana, sem domingo passado nem dias futuros', () {
+    final m = criar();
+    m.d.estudos.registros.addAll([
+      for (final (dia, min) in [
+        ('2027-01-10', 30),
+        ('2027-01-11', 50),
+        ('2027-01-15', 45),
+        ('2027-01-16', 99),
+      ])
+        RegistroEstudo(id: dia, materiaId: 'm', dia: dia, minutos: min),
+    ]);
+    final s = Semana(m, sexta);
+    expect([s.estudo, s.anterior.estudo], [95, 30]);
+    expect(s.vazia, isFalse);
+    expect(s.frase, contains('estudou 1 h 35'));
   });
 
   test('semana anterior', () {

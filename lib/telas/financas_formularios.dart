@@ -277,8 +277,8 @@ class _FormCartaoState extends State<FormCartao> {
       const SizedBox(height: 16),
       if (c == null)
         const Text('Tem compra parcelada em andamento? Depois de salvar, '
-            'lance com o valor total e a data original: o app calcula em que '
-            'parcela está.'),
+            'lance a compra, escolha as vezes e diga em qual parcela '
+            'está.'),
       const SizedBox(height: 20),
       FilledButton(onPressed: _salvar, child: const Text('Salvar')),
       if (c != null)
@@ -492,6 +492,12 @@ class _FormLancamentoState extends State<FormLancamento> {
   late String? _destino = _base?.destinoId;
   late String _dia = _base?.dia ?? chaveDia(DateTime.now());
   late int _parcelas = _base?.parcelas ?? 1;
+
+  /// O valor digitado é de cada parcela, não da compra toda.
+  bool _porParcela = false;
+
+  /// Parcela que cai na fatura desta data, para compra já em andamento.
+  int _atual = 1;
   late bool _pago = _base?.pago ?? true;
   String? _erroValor, _erroDestino;
 
@@ -503,10 +509,91 @@ class _FormLancamentoState extends State<FormLancamento> {
     super.dispose();
   }
 
+  bool get _parcelado =>
+      _cartao != null && _tipo == TipoLancamento.saida && _parcelas > 1;
+
+  /// Valor da compra toda, em centavos.
+  int? get _total {
+    final v = lerReais(_valor.text);
+    return v != null && _parcelado && _porParcela ? v * _parcelas : v;
+  }
+
+  /// Entrada no cartão é estorno: nunca se parcela por aqui.
+  List<Widget> _parcelamento(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final total = _total ?? 0;
+    final resto = total % _parcelas;
+    return [
+      const SizedBox(height: 12),
+      DropdownMenu<int>(
+        label: const Text('Parcelas'),
+        initialSelection: _parcelas,
+        expandedInsets: EdgeInsets.zero,
+        menuHeight: 320,
+        leadingIcon: const Icon(Icons.splitscreen),
+        dropdownMenuEntries: [
+          for (var n = 1; n <= 48; n++)
+            DropdownMenuEntry(
+                value: n, label: n == 1 ? 'À vista' : 'Em $n vezes'),
+        ],
+        onSelected: (n) => setState(() {
+          _parcelas = n ?? _parcelas;
+          _atual = _atual.clamp(1, _parcelas);
+        }),
+      ),
+      if (_parcelas > 1) ...[
+        _rotulo(context, 'O valor que você digitou é'),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('Da compra toda')),
+            ButtonSegment(value: true, label: Text('De cada parcela')),
+          ],
+          selected: {_porParcela},
+          onSelectionChanged: (s) => setState(() => _porParcela = s.first),
+        ),
+        if (total > 0) ...[
+          const SizedBox(height: 10),
+          Text('$_parcelas x ${reais(total ~/ _parcelas)} = ${reais(total)}',
+              style: t.titleMedium),
+          if (resto > 0)
+            Text('A primeira fica em ${reais(total ~/ _parcelas + resto)}, '
+                'para fechar a conta.'),
+        ],
+        if (l == null) ...[
+          const SizedBox(height: 4),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Está na parcela $_atual de $_parcelas'),
+            subtitle: Text(_atual == 1
+                ? 'Compra antiga? Diga em qual parcela está agora.'
+                : 'As anteriores ficam nas faturas passadas.'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton.outlined(
+                    tooltip: 'Parcela anterior',
+                    onPressed:
+                        _atual > 1 ? () => setState(() => _atual--) : null,
+                    icon: const Icon(Icons.remove)),
+                IconButton.outlined(
+                    tooltip: 'Próxima parcela',
+                    onPressed: _atual < _parcelas
+                        ? () => setState(() => _atual++)
+                        : null,
+                    icon: const Icon(Icons.add)),
+              ],
+            ),
+          ),
+        ],
+      ],
+    ];
+  }
+
   /// O formulário difere do que está salvo em algo que muda as parcelas.
   bool get _mudou =>
       l != null &&
-      (lerReais(_valor.text) != l!.valor ||
+      (_total != l!.valor ||
           _dia != l!.dia ||
           _cartao != l!.cartaoId ||
           _tipo != l!.tipo ||
@@ -570,7 +657,7 @@ class _FormLancamentoState extends State<FormLancamento> {
   }
 
   void _salvar() {
-    final v = lerReais(_valor.text);
+    final v = _total;
     final transf = _tipo == TipoLancamento.transferencia;
     setState(() {
       _erroValor = v == null || v <= 0 ? 'Exemplo: 45,90' : null;
@@ -580,6 +667,10 @@ class _FormLancamentoState extends State<FormLancamento> {
     });
     if (_erroValor != null || _erroDestino != null) return;
     final mudou = _mudou;
+    final cartao = Caixa(f, DateTime.now()).cartao(_cartao);
+    final dia = l == null && _parcelado && cartao != null
+        ? chaveDia(cartao.compraDe(DateTime.parse(_dia), _atual))
+        : _dia;
     final n = l ??
         Lancamento(
             id: novoId(), tipo: _tipo, descricao: '', valor: v!, dia: _dia);
@@ -589,12 +680,12 @@ class _FormLancamentoState extends State<FormLancamento> {
       ..descricao = _desc.text.trim().isNotEmpty
           ? _desc.text.trim()
           : (transf ? 'Transferência' : _cat)
-      ..dia = _dia
+      ..dia = dia
       ..categoria = transf ? 'Outros' : _cat
       ..contaId = _conta
       ..cartaoId = transf ? null : _cartao
       ..destinoId = transf ? _destino : null
-      ..parcelas = _cartao != null && !transf ? _parcelas : 1
+      ..parcelas = _parcelado ? _parcelas : 1
       ..nota = _nota.text.trim()
       // Data futura nunca conta como feita.
       ..pago = _pago && _dia.compareTo(chaveDia(DateTime.now())) <= 0;
@@ -612,7 +703,6 @@ class _FormLancamentoState extends State<FormLancamento> {
   Widget build(BuildContext context) {
     final transf = _tipo == TipoLancamento.transferencia;
     final entrada = _tipo == TipoLancamento.entrada;
-    final v = lerReais(_valor.text) ?? 0;
     final futuro = _dia.compareTo(chaveDia(DateTime.now())) > 0;
     final c = Caixa(f, DateTime.now()).cartao(_cartao);
     return _pagina(l == null ? 'Lançar' : 'Lançamento', [
@@ -639,8 +729,12 @@ class _FormLancamentoState extends State<FormLancamento> {
       const SizedBox(height: 16),
       CampoValor(_valor,
           foco: l == null,
-          aoMudar: l == null ? null : (_) => setState(() {}),
-          rotulo: _cartao != null && _parcelas > 1 ? 'Valor total' : 'Valor',
+          aoMudar: (_) => setState(() {}),
+          rotulo: !_parcelado
+              ? 'Valor'
+              : _porParcela
+                  ? 'Valor de cada parcela'
+                  : 'Valor da compra toda',
           erro: _erroValor),
       const SizedBox(height: 12),
       TextField(
@@ -657,6 +751,7 @@ class _FormLancamentoState extends State<FormLancamento> {
                 _conta = a;
                 _cartao = b;
               })),
+      if (_cartao != null && !transf && !entrada) ..._parcelamento(context),
       if (transf) ...[
         _rotulo(context, 'Para'),
         OrigemDinheiro(
@@ -690,32 +785,6 @@ class _FormLancamentoState extends State<FormLancamento> {
           if (d != null) setState(() => _dia = chaveDia(d));
         },
       ),
-      if (_cartao != null && !transf && !entrada)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.splitscreen),
-          title: Text(_parcelas == 1 ? 'À vista' : 'Em $_parcelas vezes'),
-          subtitle: _parcelas > 1 && v > 0
-              ? Text('Cerca de ${reais(v ~/ _parcelas)} por mês')
-              : null,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton.outlined(
-                  tooltip: 'Menos parcelas',
-                  onPressed: _parcelas > 1
-                      ? () => setState(() => _parcelas--)
-                      : null,
-                  icon: const Icon(Icons.remove)),
-              IconButton.outlined(
-                  tooltip: 'Mais parcelas',
-                  onPressed: _parcelas < 48
-                      ? () => setState(() => _parcelas++)
-                      : null,
-                  icon: const Icon(Icons.add)),
-            ],
-          ),
-        ),
       if (c != null && l?.cartaoId != null && l!.parcelas > 1)
         ..._antecipacao(c),
       if (_cartao == null)
