@@ -6,6 +6,7 @@ import 'config.dart';
 import 'financas.dart';
 import 'modelos.dart';
 import 'motor.dart';
+import 'semana.dart';
 
 /// Situação do GPS durante a corrida.
 class EstadoGps {
@@ -72,15 +73,35 @@ class Nativo {
             .where((x) => i == 0 ? x.dia.compareTo(k) <= 0 : x.dia == k)
             .length,
         'sequencia': i <= 1 ? seq : 0,
+        'agua': m.d.diario[k]?.agua ?? 0,
+        'meta': m.metaAgua(dia),
       };
     }
+    final semana = Semana(m, hoje);
     await _chamar<void>('sincronizar', {
+      'aguaAviso': m.p.aguaAviso,
+      'aguaDe': m.p.aguaDe,
+      'aguaAte': m.p.aguaAte,
+      'aguaCada': m.p.aguaCada,
+      'resumoSemana': m.p.resumoSemana,
+      'semanaAte': chaveDia(semana.fim),
+      'semanaTexto': semana.frase,
       'agenda': jsonEncode(agenda),
       'lembrete': m.p.lembrete,
       'minuto': m.p.lembreteMin,
       'repo': repositorioGitHub,
       'atualizar': m.p.atualizarSozinho,
     });
+  }
+
+  /// Água anotada pelo aviso com o app fechado: [(dia, ml)].
+  static Future<List<(String, int)>> aguaPendente() async {
+    final t = await _chamar<String>('aguaPendente');
+    if (t == null) return const [];
+    return [
+      for (final x in jsonDecode(t) as List)
+        ((x as Map)['dia'] as String, (x['ml'] as num).toInt()),
+    ];
   }
 
   static Future<bool> pedirNotificacao() async =>
@@ -112,7 +133,7 @@ class Nativo {
   static Future<String?> decifrar(String texto, String senha) =>
       _chamar<String>('decifrar', {'texto': texto, 'senha': senha});
 
-  /// Atalho que abriu o app: 'gasto', 'tarefa', 'treino' ou null.
+  /// O que abriu o app: 'gasto', 'tarefa', 'treino', 'agua', 'semana' ou null.
   static Future<String?> destino() => _chamar<String>('destino');
 
   static Future<String?> versao() => _chamar<String>('versao');

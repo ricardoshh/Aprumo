@@ -25,8 +25,13 @@ const iconesCategoria = <String, IconData>{
   'Salário': Icons.payments_outlined,
   'Renda extra': Icons.trending_up,
   'Cartão': Icons.credit_card,
+  'Objetivos': Icons.savings_outlined,
   'Outros': Icons.label_outline,
 };
+
+/// Usadas pelo próprio app: não se escolhem num lançamento.
+const categoriasDoApp = {'Cartão', 'Objetivos'};
+
 IconData iconeCategoria(String c) =>
     iconesCategoria[c] ?? Icons.label_outline;
 
@@ -687,6 +692,47 @@ class TelaFatura extends StatefulWidget {
 
 class _TelaFaturaState extends State<TelaFatura> {
   late int _mes = widget.mes;
+  bool _conferindo = false;
+  final _banco = TextEditingController();
+
+  @override
+  void dispose() {
+    _banco.dispose();
+    super.dispose();
+  }
+
+  Widget _conferencia(TextTheme t, List<ItemFatura> itens, int total) {
+    final feitos = widget.armazem.dados.financas.conferidos;
+    final ok = itens.where((i) => feitos.contains(i.chave(_mes))).toList();
+    final soma = ok.fold<int>(0, (a, i) => a + i.valor);
+    final banco = lerReais(_banco.text);
+    final dif = banco == null ? null : banco - total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const TituloSecao('Conferir com o banco'),
+        CampoValor(_banco,
+            rotulo: 'Total que o banco mostra',
+            aoMudar: (_) => setState(() {})),
+        const SizedBox(height: 8),
+        if (dif != null)
+          Text(
+              dif == 0
+                  ? 'Bate com o app.'
+                  : dif > 0
+                      ? 'O banco cobra ${reais(dif)} a mais. Falta lançar algo '
+                          'ou há uma cobrança estranha.'
+                      : 'O app tem ${reais(-dif)} a mais. Veja se algo foi '
+                          'lançado duas vezes ou caiu em outra fatura.',
+              style: t.titleMedium),
+        Text(
+            '${ok.length} de ${itens.length} itens conferidos, '
+            '${reais(soma)}. Marque abaixo cada um que aparece na fatura do '
+            'banco.',
+            style: t.bodyLarge),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -696,6 +742,12 @@ class _TelaFaturaState extends State<TelaFatura> {
       appBar: AppBar(
         title: Text(c.nome),
         actions: [
+          IconButton(
+              tooltip: _conferindo ? 'Parar de conferir' : 'Conferir com o banco',
+              isSelected: _conferindo,
+              icon: const Icon(Icons.fact_check_outlined),
+              selectedIcon: const Icon(Icons.fact_check),
+              onPressed: () => setState(() => _conferindo = !_conferindo)),
           IconButton(
               tooltip: 'Editar cartão',
               icon: const Icon(Icons.edit_outlined),
@@ -723,7 +775,10 @@ class _TelaFaturaState extends State<TelaFatura> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
               children: [
-                SeletorMes(mes: _mes, aoMudar: (m) => setState(() => _mes = m)),
+                SeletorMes(mes: _mes, aoMudar: (m) => setState(() {
+                          _mes = m;
+                          _banco.clear();
+                        })),
                 const SizedBox(height: 12),
                 Text(reais(total),
                     textAlign: TextAlign.center,
@@ -763,13 +818,24 @@ class _TelaFaturaState extends State<TelaFatura> {
                 else if (total > 0)
                   Text('Fatura paga',
                       textAlign: TextAlign.center, style: t.titleMedium),
+                if (_conferindo) _conferencia(t, itens, total - credito),
                 const TituloSecao('Compras'),
                 if (itens.isEmpty)
                   Text('Nenhuma compra nesta fatura.', style: t.bodyLarge),
                 for (final i in itens)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(iconeCategoria(i.categoria)),
+                    leading: _conferindo
+                        ? Checkbox(
+                            semanticLabel: 'Conferido: ${i.descricao}',
+                            value: a.dados.financas.conferidos
+                                .contains(i.chave(_mes)),
+                            onChanged: (v) {
+                              final s = a.dados.financas.conferidos;
+                              v! ? s.add(i.chave(_mes)) : s.remove(i.chave(_mes));
+                              a.salvar();
+                            })
+                        : Icon(iconeCategoria(i.categoria)),
                     title: Text(i.descricao),
                     subtitle: Text([
                       diaCurto(i.dia),

@@ -55,18 +55,29 @@ class MainActivity : FlutterActivity() {
     private fun tratar(c: MethodCall, r: MethodChannel.Result) {
         when (c.method) {
             "sincronizar" -> {
+                val antes = Agenda.doDia(this)?.optInt("agua") ?: 0
                 Agenda.prefs(this).edit()
+                    .putBoolean("aguaAviso", c.argument<Boolean>("aguaAviso") ?: false)
+                    .putInt("aguaDe", c.argument<Int>("aguaDe") ?: 480)
+                    .putInt("aguaAte", c.argument<Int>("aguaAte") ?: 1320)
+                    .putInt("aguaCada", c.argument<Int>("aguaCada") ?: 120)
+                    .putBoolean("resumoSemana", c.argument<Boolean>("resumoSemana") ?: false)
+                    .putString("semanaAte", c.argument<String>("semanaAte") ?: "")
+                    .putString("semanaTexto", c.argument<String>("semanaTexto") ?: "")
                     .putString("agenda", c.argument<String>("agenda"))
                     .putBoolean("lembrete", c.argument<Boolean>("lembrete") ?: false)
                     .putInt("minuto", c.argument<Int>("minuto") ?: 420)
                     .putString("repo", c.argument<String>("repo") ?: "")
                     .putBoolean("atualizar", c.argument<Boolean>("atualizar") ?: true)
                     .apply()
+                if ((Agenda.doDia(this)?.optInt("agua") ?: 0) > antes)
+                    Agenda.prefs(this).edit().putLong("aguaEm", System.currentTimeMillis()).apply()
                 Agenda.agendar(this)
                 WidgetTreino.atualizar(this)
                 Atualizador.agendar(applicationContext)
                 r.success(null)
             }
+            "aguaPendente" -> r.success(Agenda.tirarPendentes(this))
             "pedirNotificacao" ->
                 if (Build.VERSION.SDK_INT < 33) r.success(true)
                 else pedir(arrayOf(Manifest.permission.POST_NOTIFICATIONS), r)

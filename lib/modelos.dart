@@ -1,5 +1,6 @@
 // Modelos de dados. Tudo vira JSON e fica salvo só no aparelho.
 
+import 'estudos.dart';
 import 'financas.dart';
 
 enum TipoTreino { calistenia, academia, corrida, recuperacao }
@@ -213,10 +214,28 @@ class Perfil {
   int metaAgua;
   bool atualizarSozinho;
 
+  /// Avisos de água: janela do dia e intervalo, em minutos.
+  bool aguaAviso;
+  int aguaDe;
+  int aguaAte;
+  int aguaCada;
+
+  /// Aviso de domingo com o resumo da semana.
+  bool resumoSemana;
+
+  /// O pedido para mostrar avisos já foi feito.
+  bool pediuAviso;
+
   /// Voz do treino, a velocidade dela e se abaixa a música ao falar.
   bool voz;
   double ritmoVoz;
   bool baixarMusica;
+
+  /// A voz diz o tempo de cada quilômetro na corrida com GPS.
+  bool avisoKm;
+
+  /// Distância que quer correr, em km. 0 = sem meta.
+  double metaKm;
 
   /// Segundos de contagem antes de o treino começar.
   int contagem;
@@ -250,10 +269,18 @@ class Perfil {
     this.lembrete = false,
     this.lembreteMin = 420,
     this.metaAgua = 0,
+    this.aguaAviso = false,
+    this.aguaDe = 480,
+    this.aguaAte = 1320,
+    this.aguaCada = 120,
+    this.resumoSemana = true,
+    this.pediuAviso = false,
     this.voz = true,
     this.ritmoVoz = 0.5,
     this.baixarMusica = true,
     this.contagem = 5,
+    this.avisoKm = true,
+    this.metaKm = 0,
     this.feminino = false,
     this.pele = 2,
     this.cabelo = 0,
@@ -291,10 +318,18 @@ class Perfil {
         'lembrete': lembrete,
         'lembreteMin': lembreteMin,
         'agua': metaAgua,
+        'agAv': aguaAviso,
+        'agDe': aguaDe,
+        'agAte': aguaAte,
+        'agCada': aguaCada,
+        'resSem': resumoSemana,
+        'pediu': pediuAviso,
         'voz': voz,
         'rvoz': ritmoVoz,
         'bmus': baixarMusica,
         'cont': contagem,
+        'avKm': avisoKm,
+        'metaKm': metaKm,
         'fem': feminino,
         'pele': pele,
         'cabelo': cabelo,
@@ -342,10 +377,18 @@ class Perfil {
       lembrete: j['lembrete'] as bool? ?? false,
       lembreteMin: (j['lembreteMin'] as num?)?.toInt() ?? 420,
       metaAgua: (j['agua'] as num?)?.toInt() ?? 0,
+      aguaAviso: j['agAv'] as bool? ?? false,
+      aguaDe: (j['agDe'] as num?)?.toInt() ?? 480,
+      aguaAte: (j['agAte'] as num?)?.toInt() ?? 1320,
+      aguaCada: (j['agCada'] as num?)?.toInt() ?? 120,
+      resumoSemana: j['resSem'] as bool? ?? true,
+      pediuAviso: j['pediu'] as bool? ?? false,
       voz: j['voz'] as bool? ?? true,
       ritmoVoz: (j['rvoz'] as num?)?.toDouble() ?? 0.5,
       baixarMusica: j['bmus'] as bool? ?? true,
       contagem: (j['cont'] as num?)?.toInt() ?? 5,
+      avisoKm: j['avKm'] as bool? ?? true,
+      metaKm: (j['metaKm'] as num?)?.toDouble() ?? 0,
       feminino: j['fem'] as bool? ?? false,
       pele: (j['pele'] as num?)?.toInt() ?? 2,
       cabelo: (j['cabelo'] as num?)?.toInt() ?? 0,
@@ -811,6 +854,7 @@ class Dados {
   /// "id|dia" das tarefas que renderam pontos.
   Set<String> tarefasPagas;
   DadosFinanceiros financas;
+  DadosEstudos estudos;
 
   Dados({
     this.perfil,
@@ -829,7 +873,9 @@ class Dados {
     List<Meta>? metas,
     Set<String>? tarefasPagas,
     DadosFinanceiros? financas,
-  })  : financas = financas ?? DadosFinanceiros(),
+    DadosEstudos? estudos,
+  })  : estudos = estudos ?? DadosEstudos(),
+        financas = financas ?? DadosFinanceiros(),
         semanasPremiadas = semanasPremiadas ?? {},
         cargas = cargas ?? {},
         diario = diario ?? {},
@@ -862,11 +908,15 @@ class Dados {
         'metas': metas.map((e) => e.toJson()).toList(),
         'pagas': tarefasPagas.toList(),
         'fin': financas.toJson(),
+        'estudos': estudos.toJson(),
       };
 
   factory Dados.fromJson(Map<String, dynamic> j) => Dados(
         perfil:
             j['perfil'] == null ? null : Perfil.fromJson(_mapa(j['perfil'])),
+        estudos: j['estudos'] == null
+            ? null
+            : DadosEstudos.fromJson(_mapa(j['estudos'])),
         pesos:
             (j['pesos'] as List).map((e) => Peso.fromJson(_mapa(e))).toList(),
         avaliacoes: (j['avaliacoes'] as List)

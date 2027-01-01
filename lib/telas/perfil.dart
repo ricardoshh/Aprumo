@@ -12,6 +12,7 @@ import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
 import 'configuracoes.dart';
 import 'dialogos.dart';
+import 'semana.dart';
 import 'trilha.dart';
 
 /// Relatório: como a pessoa está.
@@ -51,6 +52,18 @@ class TelaPerfil extends StatelessWidget {
         _topo(context, t, cores, p, hoje),
         const SizedBox(height: 12),
         _cartaoFoco(t, cores, foco, m.motivacao(hoje)),
+        const SizedBox(height: 12),
+        ListTile(
+          tileColor: cores.surfaceContainerLow,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          leading: Icon(Icons.insights, color: cores.primary),
+          title: const Text('Resumo da semana'),
+          subtitle: const Text('Comparado com a anterior'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => TelaSemana(armazem: armazem))),
+        ),
         const TituloSecao('Últimos 28 dias'),
         Row(
           children: [

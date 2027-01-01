@@ -165,6 +165,9 @@ class Lancamento {
   /// Fatura para onde foram trazidas as parcelas seguintes, e o desconto.
   int? antecipa;
   int desconto;
+
+  /// Dinheiro guardado para um objetivo (saída) ou retirado dele (entrada).
+  String? objetivoId;
   Lancamento(
       {required this.id,
       required this.tipo,
@@ -179,7 +182,8 @@ class Lancamento {
       this.pago = true,
       this.nota = '',
       this.antecipa,
-      this.desconto = 0});
+      this.desconto = 0,
+      this.objetivoId});
 
   /// Parcela k (a partir de 0). Os centavos que sobram vão na primeira.
   int parcela(int k) =>
@@ -200,6 +204,7 @@ class Lancamento {
         if (nota.isNotEmpty) 'nota': nota,
         if (antecipa != null) 'ant': antecipa,
         if (desconto > 0) 'desc': desconto,
+        if (objetivoId != null) 'obj': objetivoId,
       };
   factory Lancamento.fromJson(Map<String, dynamic> j) => Lancamento(
         id: j['id'] as String,
@@ -216,6 +221,7 @@ class Lancamento {
         nota: j['nota'] as String? ?? '',
         antecipa: (j['ant'] as num?)?.toInt(),
         desconto: (j['desc'] as num?)?.toInt() ?? 0,
+        objetivoId: j['obj'] as String?,
       );
 }
 
@@ -369,6 +375,9 @@ class DadosFinanceiros {
 
   /// Categorias criadas pela pessoa.
   List<String> categorias;
+
+  /// Itens de fatura já conferidos com a do banco.
+  Set<String> conferidos;
   bool ocultar;
   DadosFinanceiros(
       {List<Conta>? contas,
@@ -379,6 +388,7 @@ class DadosFinanceiros {
       Map<String, int>? limites,
       List<Objetivo>? objetivos,
       List<String>? categorias,
+      Set<String>? conferidos,
       this.ocultar = false})
       : contas = contas ?? [],
         cartoes = cartoes ?? [],
@@ -387,7 +397,34 @@ class DadosFinanceiros {
         faturas = faturas ?? {},
         limites = limites ?? {},
         objetivos = objetivos ?? [],
-        categorias = categorias ?? [];
+        categorias = categorias ?? [],
+        conferidos = conferidos ?? {};
+
+  int usosDaCategoria(String c) =>
+      lancamentos.where((l) => l.categoria == c).length +
+      fixas.where((x) => x.categoria == c).length;
+
+  /// Troca o nome em tudo o que usa a categoria.
+  void renomearCategoria(String de, String para) {
+    for (final l in lancamentos) {
+      if (l.categoria == de) l.categoria = para;
+    }
+    for (final x in fixas) {
+      if (x.categoria == de) x.categoria = para;
+    }
+    final limite = limites.remove(de);
+    if (limite != null && para != 'Outros') limites[para] = limite;
+    final i = categorias.indexOf(de);
+    if (i < 0) return;
+    if (para == 'Outros') {
+      categorias.removeAt(i);
+    } else {
+      categorias[i] = para;
+    }
+  }
+
+  /// O que usava a categoria vai para Outros.
+  void apagarCategoria(String c) => renomearCategoria(c, 'Outros');
 
   Map<String, dynamic> toJson() => {
         'contas': contas.map((e) => e.toJson()).toList(),
@@ -399,6 +436,7 @@ class DadosFinanceiros {
         'limites': limites,
         'objetivos': objetivos.map((e) => e.toJson()).toList(),
         'categorias': categorias,
+        'confere': conferidos.toList(),
         'ocultar': ocultar,
       };
 
@@ -424,6 +462,7 @@ class DadosFinanceiros {
       },
       objetivos: l('objetivos', Objetivo.fromJson),
       categorias: List<String>.from(j['categorias'] as List? ?? const []),
+      conferidos: Set<String>.from(j['confere'] as List? ?? const []),
       ocultar: j['ocultar'] as bool? ?? false,
     );
   }
@@ -439,6 +478,8 @@ class ItemFatura {
   final String detalhe;
   final Lancamento? lancamento;
   final Fixa? fixa;
+  String chave(int fatura) =>
+      '${lancamento?.id ?? fixa?.id}|$fatura|$detalhe';
   const ItemFatura(this.dia, this.descricao, this.valor, this.categoria,
       this.detalhe, this.lancamento, this.fixa);
 }
@@ -800,6 +841,7 @@ class Caixa {
         for (final m in movimentosAte(mes))
           if (m.mes == mes &&
               m.valor < 0 &&
+              m.lancamento?.objetivoId == null &&
               (m.origem == Origem.lancamento || m.origem == Origem.fixa))
             ItemFatura(m.dia, m.descricao, -m.valor, m.categoria, m.detalhe,
                 m.lancamento, m.fixa),
@@ -872,7 +914,38 @@ class Caixa {
 
   int guardado(Objetivo o) {
     final c = conta(o.contaId);
-    return c == null ? o.guardado : math.max(0, saldoConta(c));
+    if (c != null) return math.max(0, saldoConta(c));
+    var v = o.guardado;
+    for (final l in f.lancamentos) {
+      if (l.objetivoId != o.id || l.contaId == null || !l.pago) continue;
+      if (l.tipo == TipoLancamento.saida) v += l.valor;
+      if (l.tipo == TipoLancamento.entrada) v -= l.valor;
+    }
+    return math.max(0, v);
+  }
+
+  /// Guarda ou retira. Com conta vinculada vira transferência; sem ela, sai
+  /// ou entra em [contaId]; sem nenhuma das duas, só anota.
+  void moverObjetivo(Objetivo o, int valor, String? contaId,
+      {required String id, bool retirar = false}) {
+    if (contaId == null) {
+      o.guardado += retirar ? -valor : valor;
+      return;
+    }
+    final ligada = conta(o.contaId) != null;
+    f.lancamentos.add(Lancamento(
+      id: id,
+      tipo: ligada
+          ? TipoLancamento.transferencia
+          : (retirar ? TipoLancamento.entrada : TipoLancamento.saida),
+      descricao: '${retirar ? 'Retirado de' : 'Guardado para'} ${o.nome}',
+      valor: valor,
+      dia: _hoje,
+      categoria: ligada ? 'Outros' : 'Objetivos',
+      contaId: ligada && retirar ? o.contaId : contaId,
+      destinoId: ligada ? (retirar ? contaId : o.contaId) : null,
+      objetivoId: ligada ? null : o.id,
+    ));
   }
 
   /// Quanto guardar por mês, contando este, para chegar no prazo.
@@ -898,7 +971,8 @@ class Caixa {
   // ------------------------------------------------------ lançar depressa
 
   List<Lancamento> get _gastosRecentes {
-    final l = f.lancamentos.where((l) => l.tipo == TipoLancamento.saida);
+    final l = f.lancamentos.where(
+        (l) => l.tipo == TipoLancamento.saida && l.objetivoId == null);
     final v = l.toList()..sort((a, b) => b.dia.compareTo(a.dia));
     return v.take(60).toList();
   }

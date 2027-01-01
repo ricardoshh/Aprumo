@@ -6,6 +6,7 @@ import '../modelos.dart';
 import '../motor.dart';
 import '../widgets/comuns.dart';
 import 'calendario.dart';
+import 'estudos.dart';
 
 class TelaTarefas extends StatefulWidget {
   final Armazem armazem;
@@ -16,37 +17,57 @@ class TelaTarefas extends StatefulWidget {
 }
 
 class _TelaTarefasState extends State<TelaTarefas> {
-  /// 0 = tarefas, 1 = metas, 2 = calendário.
+  /// 0 = tarefas, 1 = metas, 2 = calendário, 3 = estudos.
   int _parte = 0;
   bool get _metas => _parte == 1;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        floatingActionButton: _parte == 2 ? null : FloatingActionButton.extended(
+        floatingActionButton: _parte >= 2 ? null : FloatingActionButton.extended(
           onPressed: () => _metas
               ? editarMeta(context, widget.armazem)
               : editarTarefa(context, widget.armazem),
           icon: const Icon(Icons.add),
           label: Text(_metas ? 'Nova meta' : 'Nova tarefa'),
         ),
-        body: ListView(
+        body: _parte == 3
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                      child: _seletor()),
+                  Expanded(child: TelaEstudos(armazem: widget.armazem)),
+                ],
+              )
+            : ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
           children: [
-            SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 0, label: Text('Tarefas')),
-                ButtonSegment(value: 1, label: Text('Metas')),
-                ButtonSegment(value: 2, label: Text('Calendário')),
-              ],
-              selected: {_parte},
-              onSelectionChanged: (s) => setState(() => _parte = s.first),
-            ),
+            _seletor(),
             if (_parte == 2)
               Calendario(armazem: widget.armazem)
             else
               ...(_metas ? _listaMetas() : _listaTarefas()),
           ],
+        ),
+      );
+
+  /// Com letra grande, rola para o lado em vez de cortar.
+  Widget _seletor() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SegmentedButton<int>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+              padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 8))),
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Tarefas')),
+            ButtonSegment(value: 1, label: Text('Metas')),
+            ButtonSegment(value: 2, label: Text('Calendário')),
+            ButtonSegment(value: 3, label: Text('Estudos')),
+          ],
+          selected: {_parte},
+          onSelectionChanged: (s) => setState(() => _parte = s.first),
         ),
       );
 

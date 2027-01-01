@@ -430,4 +430,102 @@ void main() {
     final l = v.lancamentos.single;
     expect([l.nota, l.antecipa, l.desconto], ['presente', jan + 1, 100]);
   });
+
+  test('renomear e apagar categoria mexe em tudo o que a usa', () {
+    final f = base()
+      ..categorias.addAll(['Moto', 'Cursos'])
+      ..limites.addAll({'Moto': 30000, 'Mercado': 50000})
+      ..fixas.add(aluguel()..categoria = 'Moto')
+      ..lancamentos.addAll([
+        compra('2027-01-10', 1000)..categoria = 'Moto',
+        compra('2027-01-11', 2000), // Mercado
+      ]);
+    expect(f.usosDaCategoria('Moto'), 2);
+    f.renomearCategoria('Moto', 'Transporte próprio');
+    expect(f.categorias, ['Transporte próprio', 'Cursos']);
+    expect(f.limites, {'Mercado': 50000, 'Transporte próprio': 30000});
+    expect(f.lancamentos.map((l) => l.categoria),
+        ['Transporte próprio', 'Mercado']);
+    expect(f.fixas.single.categoria, 'Transporte próprio');
+    expect(f.usosDaCategoria('Moto'), 0);
+
+    f.apagarCategoria('Transporte próprio');
+    expect(f.categorias, ['Cursos']);
+    expect(f.limites, {'Mercado': 50000});
+    expect(f.lancamentos.map((l) => l.categoria), ['Outros', 'Mercado']);
+    expect(f.fixas.single.categoria, 'Outros');
+  });
+
+  test('objetivo sem conta: só anotar não mexe no saldo', () {
+    final o = Objetivo(id: 'o', nome: 'Moto', alvo: 100000, guardado: 20000);
+    final x = Caixa(base()..objetivos.add(o), hoje);
+    x.moverObjetivo(o, 5000, null, id: '1');
+    expect([x.guardado(o), x.saldoAtual], [25000, 150000]);
+    x.moverObjetivo(o, 10000, null, id: '2', retirar: true);
+    expect([x.guardado(o), x.saldoAtual], [15000, 150000]);
+    expect(x.f.lancamentos, isEmpty);
+  });
+
+  test('objetivo tirando de uma conta: o saldo cai e não é gasto', () {
+    final o = Objetivo(id: 'o', nome: 'Moto', alvo: 100000, guardado: 20000);
+    final f = base()..objetivos.add(o);
+    final x = Caixa(f, hoje);
+    final c = f.contas.first;
+    x.moverObjetivo(o, 30000, 'c', id: '1');
+    expect([x.saldoConta(c), x.guardado(o)], [70000, 50000]);
+    expect(x.gastosPorCategoria(jan), isEmpty);
+    expect(x.gastos(jan), isEmpty);
+    expect(x.resumo(jan).fim, 120000);
+    x.moverObjetivo(o, 10000, 'c', id: '2', retirar: true);
+    expect([x.saldoConta(c), x.guardado(o)], [80000, 40000]);
+    expect(f.lancamentos.map((l) => l.tipo),
+        [TipoLancamento.saida, TipoLancamento.entrada]);
+    expect(o.guardado, 20000); // o valor inicial não muda
+
+    final t = jsonEncode(f.toJson());
+    final v = DadosFinanceiros.fromJson(
+        Map<String, dynamic>.from(jsonDecode(t) as Map));
+    expect(v.lancamentos.map((l) => l.objetivoId), ['o', 'o']);
+    expect(Caixa(v, hoje).guardado(v.objetivos.single), 40000);
+  });
+
+  test('objetivo com conta vinculada vira transferência', () {
+    final o = Objetivo(id: 'o', nome: 'Reserva', alvo: 100000, contaId: 'p');
+    final f = base()..objetivos.add(o);
+    final x = Caixa(f, hoje);
+    final [c, p] = f.contas;
+    x.moverObjetivo(o, 10000, 'c', id: '1');
+    expect([x.saldoConta(c), x.saldoConta(p), x.guardado(o)],
+        [90000, 60000, 60000]);
+    x.moverObjetivo(o, 5000, 'c', id: '2', retirar: true);
+    expect([x.saldoConta(c), x.saldoConta(p), x.guardado(o)],
+        [95000, 55000, 55000]);
+    expect(x.saldoAtual, 150000);
+    expect(f.lancamentos.every((l) => l.tipo == TipoLancamento.transferencia),
+        isTrue);
+    final r = x.resumo(jan);
+    expect([r.entradas, r.saidas], [0, 0]);
+    expect(x.gastos(jan), isEmpty);
+  });
+
+  test('item conferido vale só para a fatura dele', () {
+    final f = base()..lancamentos.add(compra('2027-01-10', 9000, parcelas: 3));
+    final x = Caixa(f, hoje);
+    final k = f.cartoes.first;
+    final chaves = [
+      for (var m = jan + 1; m <= jan + 3; m++)
+        x.itensFatura(k, m).single.chave(m),
+    ];
+    expect(chaves.toSet().length, 3);
+    f.conferidos.add(chaves.first);
+    final t = jsonEncode(f.toJson());
+    final v = DadosFinanceiros.fromJson(
+        Map<String, dynamic>.from(jsonDecode(t) as Map));
+    expect(v.conferidos, {chaves.first});
+    final w = Caixa(v, hoje);
+    expect(v.conferidos.contains(w.itensFatura(k, jan + 1).single.chave(jan + 1)),
+        isTrue);
+    expect(v.conferidos.contains(w.itensFatura(k, jan + 2).single.chave(jan + 2)),
+        isFalse);
+  });
 }

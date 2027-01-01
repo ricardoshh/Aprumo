@@ -59,18 +59,23 @@ object Atualizador {
             val v = j.getString("tag_name")
             if (!maior(v, instalada(c))) return null
             val a = j.getJSONArray("assets")
-            for (i in 0 until a.length()) {
-                val x = a.getJSONObject(i)
-                if (!x.getString("name").endsWith(".apk")) continue
-                return Nova(
-                    v.trimStart('v'), x.getString("browser_download_url"),
-                    x.optString("digest").removePrefix("sha256:"), j.optString("body")
-                )
-            }
-            return null
+            val x = escolher((0 until a.length()).map { a.getJSONObject(it) }) ?: return null
+            return Nova(
+                v.trimStart('v'), x.getString("browser_download_url"),
+                x.optString("digest").removePrefix("sha256:"), j.optString("body")
+            )
         } finally {
             con.disconnect()
         }
+    }
+
+    /** O arquivo menor, só do tipo deste celular; senão, o que serve em todos. */
+    private fun escolher(l: List<JSONObject>): JSONObject? {
+        val apks = l.filter { it.getString("name").endsWith(".apk") }
+        for (abi in Build.SUPPORTED_ABIS)
+            apks.firstOrNull { it.getString("name").contains(abi) }?.let { return it }
+        val tipos = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        return apks.firstOrNull { x -> tipos.none { x.getString("name").contains(it) } }
     }
 
     fun baixar(c: Context, n: Nova): File {
@@ -179,7 +184,7 @@ class BuscaDiaria : JobService() {
                     if (emUso || !Atualizador.podeInstalar(c)) {
                         Atualizador.avisar(
                             c, "Aprumo ${n.versao} disponível",
-                            "Abra o Perfil para atualizar.", Agenda.abrirApp(c)
+                            "Abra Configurações e toque em Atualizações.", Agenda.abrirApp(c)
                         )
                     } else {
                         Atualizador.instalar(c, Atualizador.baixar(c, n), n.versao, false)

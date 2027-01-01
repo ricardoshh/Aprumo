@@ -7,7 +7,9 @@ import 'recompensas.dart';
 import 'nativo.dart';
 import 'telas/financas.dart';
 import 'telas/gasto_rapido.dart';
+import 'telas/habitos.dart';
 import 'telas/hoje.dart';
+import 'telas/semana.dart';
 import 'telas/perfil.dart';
 import 'telas/questionario.dart';
 import 'telas/tarefas.dart';
@@ -112,15 +114,33 @@ class _CascaState extends State<Casca> with WidgetsBindingObserver {
   /// Abre direto onde o atalho ou o widget pediu, depois de desbloquear.
   Future<void> _atalho() async {
     if (widget.armazem.travado.value) return;
+    await widget.armazem.receberAgua();
+    await _pedirAviso();
     final d = await Nativo.destino();
     if (d == null || !mounted || widget.armazem.emTreino) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
     setState(() => _aba = d == 'gasto' ? 3 : d == 'tarefa' ? 2 : 0);
+    if (d == 'agua' || d == 'semana') {
+      Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => d == 'agua'
+              ? TelaAgua(armazem: widget.armazem)
+              : TelaSemana(armazem: widget.armazem)));
+      return;
+    }
     if (d == 'gasto' && widget.armazem.dados.financas.contas.isNotEmpty) {
       gastoRapido(context, widget.armazem);
     } else if (d == 'tarefa') {
       editarTarefa(context, widget.armazem);
     }
+  }
+
+  /// O resumo de domingo já vem ligado e precisa da permissão. Pede uma vez.
+  Future<void> _pedirAviso() async {
+    final p = widget.armazem.perfil;
+    if (!Nativo.ligado || p == null || p.pediuAviso) return;
+    p.pediuAviso = true;
+    await widget.armazem.salvar();
+    await Nativo.pedirNotificacao();
   }
 
   @override

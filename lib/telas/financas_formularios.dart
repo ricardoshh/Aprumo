@@ -355,7 +355,7 @@ class EscolhaCategoria extends StatelessWidget {
   Future<void> _nova(BuildContext context) async {
     final n = await showDialog<String>(
         context: context,
-        builder: (_) => _DialogoCategoria(f: armazem.dados.financas));
+        builder: (_) => DialogoCategoria(f: armazem.dados.financas));
     if (n == null) return;
     armazem.dados.financas.categorias.add(n);
     armazem.salvar();
@@ -366,7 +366,7 @@ class EscolhaCategoria extends StatelessWidget {
   Widget build(BuildContext context) {
     final nomes = <String>{
       for (final c in iconesCategoria.keys)
-        if (c != 'Cartão' &&
+        if (!categoriasDoApp.contains(c) &&
             (c == 'Outros' ||
                 entrada == (c == 'Salário' || c == 'Renda extra')))
           c,
@@ -391,16 +391,19 @@ class EscolhaCategoria extends StatelessWidget {
   }
 }
 
-class _DialogoCategoria extends StatefulWidget {
+class DialogoCategoria extends StatefulWidget {
   final DadosFinanceiros f;
-  const _DialogoCategoria({required this.f});
+
+  /// Nome atual, ao renomear.
+  final String? atual;
+  const DialogoCategoria({super.key, required this.f, this.atual});
 
   @override
-  State<_DialogoCategoria> createState() => _DialogoCategoriaState();
+  State<DialogoCategoria> createState() => _DialogoCategoriaState();
 }
 
-class _DialogoCategoriaState extends State<_DialogoCategoria> {
-  final _nome = TextEditingController();
+class _DialogoCategoriaState extends State<DialogoCategoria> {
+  late final _nome = TextEditingController(text: widget.atual);
   String? _erro;
 
   @override
@@ -413,7 +416,7 @@ class _DialogoCategoriaState extends State<_DialogoCategoria> {
     final n = _nome.text.trim();
     // 'Cartão' está entre as prontas: é reservada para a fatura.
     final existe = [...iconesCategoria.keys, ...widget.f.categorias]
-        .any((c) => c.toLowerCase() == n.toLowerCase());
+        .any((c) => c != widget.atual && c.toLowerCase() == n.toLowerCase());
     if (n.isEmpty || existe) {
       setState(() =>
           _erro = n.isEmpty ? 'Dê um nome.' : 'Essa categoria já existe.');
@@ -424,7 +427,8 @@ class _DialogoCategoriaState extends State<_DialogoCategoria> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Nova categoria'),
+        title: Text(
+            widget.atual == null ? 'Nova categoria' : 'Renomear categoria'),
         content: TextField(
           controller: _nome,
           autofocus: true,
@@ -437,7 +441,9 @@ class _DialogoCategoriaState extends State<_DialogoCategoria> {
           TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancelar')),
-          FilledButton(onPressed: _ok, child: const Text('Criar')),
+          FilledButton(
+              onPressed: _ok,
+              child: Text(widget.atual == null ? 'Criar' : 'Salvar')),
         ],
       );
 }

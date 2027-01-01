@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../armazem.dart';
 import '../catalogo.dart';
+import '../corrida.dart';
 import '../modelos.dart';
 import '../motor.dart';
 import '../nativo.dart';
@@ -72,6 +73,11 @@ class _TelaTreinoGuiadoState extends State<TelaTreinoGuiado> {
 
   /// Segundos somados ao descanso atual.
   int _extra = 0;
+
+  /// Quilômetros desta medição que a voz já avisou, e o aviso na fila.
+  int _kmDitos = 0;
+  String? _avisoKm;
+  DateTime _falouEm = DateTime(2000);
 
   /// Percurso medido antes de o app fechar.
   late final Percurso _antes =
@@ -176,7 +182,29 @@ class _TelaTreinoGuiadoState extends State<TelaTreinoGuiado> {
   }
 
   Future<void> _falar(String s) async {
+    _falouEm = DateTime.now();
     if (_voz) await _fala.falar(s);
+  }
+
+  /// Guarda o aviso do quilômetro que acabou de fechar.
+  void _notarKm(Percurso g) {
+    final n = g.parciais.length;
+    if (_contagem != null || n <= _kmDitos) return;
+    _kmDitos = n;
+    if (!widget.armazem.perfil!.avisoKm) return;
+    final antes = _antes.km > 0;
+    _avisoKm = falaKm([..._antes.parciais, ...g.parciais],
+        total: antes ? _antes.km + g.km : null);
+  }
+
+  /// Fala o quilômetro sem cortar o aviso do passo nem ser cortado por ele.
+  void _falarKm() {
+    final s = _avisoKm;
+    if (s == null || _acabou || _pausadoEm != null) return;
+    if (DateTime.now().difference(_falouEm).inSeconds < 6) return;
+    if (_fim != null && _restante < 9) return;
+    _avisoKm = null;
+    _falar(s);
   }
 
   void _falarPasso() {
@@ -248,7 +276,10 @@ class _TelaTreinoGuiadoState extends State<TelaTreinoGuiado> {
     if (widget.gps && ++_ciclos % 5 == 0) {
       if (_ciclos % 150 == 0 && !_acabou && _contagem == null) _guardar();
       Nativo.gpsEstado().then((e) {
-        if (mounted && e != null) setState(() => _gps = e);
+        if (!mounted || e == null) return;
+        setState(() => _gps = e);
+        _notarKm(e.percurso);
+        _falarKm();
       });
     }
     if (_contagem != null) {

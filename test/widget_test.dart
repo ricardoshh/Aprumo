@@ -4,6 +4,10 @@ import 'package:aprumo/armazem.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
+import 'package:aprumo/telas/configuracoes.dart';
+import 'package:aprumo/telas/financas.dart';
+import 'package:aprumo/telas/financas_planejar.dart';
+import 'package:aprumo/telas/semana.dart';
 import 'package:aprumo/widgets/boneco.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -252,7 +256,7 @@ void main() {
       'Equipamento e saúde',
       'Voz e contagem',
       'Água',
-      'Lembrete diário',
+      'Avisos',
       'Segurança e backup',
       'Atualizações',
     ]) {
@@ -291,5 +295,175 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(t.getSize(find.byType(Boneco).first).height, 190);
+  });
+
+  Future<void> ir(WidgetTester t, Armazem a, Widget w) async {
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute<void>(builder: (_) => w));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('guardar para um objetivo tira da conta', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco', saldoInicial: 100000));
+    final o = Objetivo(id: 'o', nome: 'Moto', alvo: 500000);
+    f.objetivos.add(o);
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    final planejar = find.descendant(
+        of: find.byType(TabBar), matching: find.text('Planejar'));
+    await t.ensureVisible(planejar);
+    await t.pumpAndSettle();
+    await t.tap(planejar);
+    await t.pumpAndSettle();
+    final botao = find.text('Guardar ou retirar');
+    await t.ensureVisible(botao);
+    await t.pumpAndSettle();
+    await t.tap(botao);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '300');
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    final x = Caixa(f, DateTime.now());
+    expect([x.saldoConta(f.contas.first), x.guardado(o)], [70000, 30000]);
+
+    // Retirar mais do que tem é recusado.
+    await t.tap(botao);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Retirar'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '400');
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Só tem'), findsOneWidget);
+    expect(x.guardado(o), 30000);
+  });
+
+  testWidgets('categorias: renomear e apagar', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas..categorias.add('Motoca');
+    f.contas.add(Conta(id: 'c', nome: 'Banco'));
+    f.lancamentos.add(Lancamento(
+        id: 'l',
+        tipo: TipoLancamento.saida,
+        descricao: 'Óleo',
+        valor: 5000,
+        dia: chaveDia(DateTime.now()),
+        contaId: 'c',
+        categoria: 'Motoca'));
+    await ir(t, a, TelaCategorias(armazem: a));
+    expect(find.text('Em 1 lançamento'), findsOneWidget);
+    await t.tap(find.byTooltip('Renomear Motoca'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'mercado'); // já existe
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(find.text('Essa categoria já existe.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'Moto');
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect([f.categorias.single, f.lancamentos.single.categoria],
+        ['Moto', 'Moto']);
+    await t.tap(find.byTooltip('Apagar Moto'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Apagar'));
+    await t.pumpAndSettle();
+    expect(f.categorias, isEmpty);
+    expect(f.lancamentos.single.categoria, 'Outros');
+  });
+
+  testWidgets('conferir a fatura mostra a diferença para o banco', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    final hoje = DateTime.now();
+    f.contas.add(Conta(id: 'c', nome: 'Banco'));
+    final k = Cartao(
+        id: 'k',
+        nome: 'Azul',
+        limite: 100000,
+        fecha: 3,
+        vence: 10,
+        contaId: 'c',
+        desde: mesDe(hoje));
+    f.cartoes.add(k);
+    f.lancamentos.add(Lancamento(
+        id: 'l',
+        tipo: TipoLancamento.saida,
+        descricao: 'Tênis',
+        valor: 20000,
+        dia: chaveDia(hoje),
+        cartaoId: 'k'));
+    await ir(
+        t, a, TelaFatura(armazem: a, cartao: k, mes: k.faturaDe(hoje)));
+    expect(find.byType(Checkbox), findsNothing);
+    await t.tap(find.byTooltip('Conferir com o banco'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '250');
+    await t.pumpAndSettle();
+    expect(find.textContaining(r'O banco cobra R$ 50,00 a mais'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '180');
+    await t.pumpAndSettle();
+    expect(find.textContaining(r'O app tem R$ 20,00 a mais'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '200');
+    await t.pumpAndSettle();
+    expect(find.text('Bate com o app.'), findsOneWidget);
+    await t.ensureVisible(find.byType(Checkbox));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Checkbox));
+    await t.pumpAndSettle();
+    expect(f.conferidos.length, 1);
+    expect(find.textContaining('1 de 1 itens conferidos'), findsOneWidget);
+  });
+
+  testWidgets('resumo da semana abre com e sem dados', (t) async {
+    final a = await pronto(t);
+    await ir(t, a, TelaSemana(armazem: a));
+    await t.tap(find.byTooltip('Semana anterior'));
+    await t.pumpAndSettle();
+    expect(find.text('Nada registrado nesta semana.'), findsOneWidget);
+    a.dados.diario[chaveDia(maisDias(DateTime.now(), -7))] =
+        Diario(sono: 3, sonoMin: 480, goles: [2000]);
+    await a.salvar();
+    // Na segunda a tela já abre uma semana atrás.
+    if (DateTime.now().weekday == 1) {
+      await t.tap(find.byTooltip('Próxima semana'));
+    }
+    await t.pumpAndSettle();
+    expect(find.text('Foco da semana seguinte'), findsOneWidget);
+    expect(find.text('8 h'), findsOneWidget);
+    expect(find.text('2 L'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('avisos de água: sem permissão não liga; ligados, ajustam',
+      (t) async {
+    final a = await pronto(t);
+    await ir(t, a, TelaLembrete(armazem: a));
+    await ate(t, find.text('Lembrar de beber água'));
+    await t.tap(find.text('Lembrar de beber água'));
+    await t.pumpAndSettle();
+    // Nos testes o Android não existe, então a permissão vem negada.
+    expect(a.perfil!.aguaAviso, isFalse);
+    expect(find.textContaining('Libere as notificações'), findsOneWidget);
+    expect(find.text('3 h'), findsNothing);
+
+    a.perfil!.aguaAviso = true;
+    await a.salvar();
+    await t.pumpAndSettle();
+    expect(find.text('Acorda às 08:00'), findsOneWidget);
+    await t.ensureVisible(find.text('3 h'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('3 h'));
+    await t.pumpAndSettle();
+    expect(a.perfil!.aguaCada, 180);
   });
 }

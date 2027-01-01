@@ -58,7 +58,8 @@ class _GastoRapidoState extends State<GastoRapido> {
         ..._categorias,
         if (_todas) ...[
           for (final c in iconesCategoria.keys)
-            if (!const {'Cartão', 'Salário', 'Renda extra'}.contains(c)) c,
+            if (!categoriasDoApp.contains(c) && c != 'Salário' && c != 'Renda extra')
+              c,
           ...f.categorias,
         ],
       };

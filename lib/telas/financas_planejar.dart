@@ -126,7 +126,7 @@ Future<void> _novoLimite(BuildContext context, Armazem armazem) async {
   final f = armazem.dados.financas;
   final livres = {
     for (final c in [...iconesCategoria.keys, ...f.categorias])
-      if (!const {'Cartão', 'Salário', 'Renda extra'}.contains(c) &&
+      if (!const {'Cartão', 'Objetivos', 'Salário', 'Renda extra'}.contains(c) &&
           !f.limites.containsKey(c))
         c,
   };
@@ -216,6 +216,12 @@ class AbaPlanejar extends StatelessWidget {
             TelaDividas(armazem: armazem)),
         _atalho(context, Icons.calendar_month_outlined, 'Visão do ano',
             'Entradas, saídas e saldo mês a mês', TelaAno(armazem: armazem)),
+        _atalho(
+            context,
+            Icons.label_outline,
+            'Suas categorias',
+            'Criar, renomear e apagar',
+            TelaCategorias(armazem: armazem)),
       ],
     );
   }
@@ -298,21 +304,19 @@ class AbaPlanejar extends StatelessWidget {
           else if (o.prazo != null)
             _vermelho(context, 'O prazo passou. Toque para escolher outro.'),
           if (conta != null)
-            Text('Acompanha o saldo de ${conta.nome}.')
-          else if (!pronto)
+            Text('Acompanha o saldo de ${conta.nome}.'),
+          if (conta == null || f.contas.length > 1)
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
-                onPressed: () async {
-                  final v = await _pedirValor(
-                      context, 'Guardar para ${o.nome}',
-                      ajuda: 'Só soma aqui. Não mexe no saldo das contas.');
-                  if (v == null) return;
-                  o.guardado += v;
-                  await armazem.salvar();
-                },
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => _Guardar(armazem: armazem, o: o),
+                ),
                 icon: const Icon(Icons.savings_outlined),
-                label: const Text('Guardar'),
+                label: const Text('Guardar ou retirar'),
               ),
             ),
         ],
@@ -727,7 +731,7 @@ class _FormObjetivoState extends State<FormObjetivo> {
     setState(() {
       _erroNome = nome.isEmpty ? 'Dê um nome.' : null;
       _erroAlvo = alvo == null || alvo <= 0 ? 'Exemplo: 5.000,00' : null;
-      _erroGuardado = _conta == null && (g == null || g < 0)
+      _erroGuardado = _conta == null && (g == null || (g < 0 && g != o?.guardado))
           ? 'Exemplo: 500,00'
           : null;
     });
@@ -803,7 +807,9 @@ class _FormObjetivoState extends State<FormObjetivo> {
             const SizedBox(height: 12),
             if (_conta == null)
               CampoValor(_guardado,
-                  rotulo: 'Já guardei', erro: _erroGuardado)
+                  rotulo: 'Já tinha guardado antes',
+                  ajuda: 'O que guardar pelo botão Guardar soma a este valor.',
+                  erro: _erroGuardado)
             else
               const Text('O saldo desta conta conta como guardado e muda '
                   'sozinho.'),
@@ -814,7 +820,8 @@ class _FormObjetivoState extends State<FormObjetivo> {
                 onPressed: () async {
                   final nav = Navigator.of(context);
                   if (!await confirmar(context, 'Apagar objetivo?',
-                      'O dinheiro das contas não muda.', 'Apagar')) {
+                      'O que já saiu das contas para ele continua no extrato.',
+                      'Apagar')) {
                     return;
                   }
                   f.objetivos.remove(o);
@@ -828,4 +835,193 @@ class _FormObjetivoState extends State<FormObjetivo> {
       ),
     );
   }
+}
+
+class _Guardar extends StatefulWidget {
+  final Armazem armazem;
+  final Objetivo o;
+  const _Guardar({required this.armazem, required this.o});
+
+  @override
+  State<_Guardar> createState() => _GuardarState();
+}
+
+class _GuardarState extends State<_Guardar> {
+  DadosFinanceiros get f => widget.armazem.dados.financas;
+  Objetivo get o => widget.o;
+  final _valor = TextEditingController();
+  bool _retirar = false;
+  late final List<Conta> _contas =
+      f.contas.where((c) => c.id != o.contaId).toList();
+  late String? _conta = _contas.isEmpty ? null : _contas.first.id;
+  String? _erro;
+
+  @override
+  void dispose() {
+    _valor.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final x = Caixa(f, DateTime.now());
+    final v = lerReais(_valor.text);
+    final tem = x.guardado(o);
+    if (v == null || v <= 0) {
+      setState(() => _erro = 'Exemplo: 300,00');
+      return;
+    }
+    if (_retirar && v > tem) {
+      setState(() => _erro = 'Só tem ${reais(tem)} guardado.');
+      return;
+    }
+    x.moverObjetivo(o, v, _conta, id: novoId(), retirar: _retirar);
+    widget.armazem.salvar();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final ligada = f.contas.any((c) => c.id == o.contaId);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            24, 0, 24, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(o.nome, style: t.headlineSmall),
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Guardar')),
+                ButtonSegment(value: true, label: Text('Retirar')),
+              ],
+              selected: {_retirar},
+              onSelectionChanged: (s) => setState(() => _retirar = s.first),
+            ),
+            const SizedBox(height: 16),
+            CampoValor(_valor, foco: true, erro: _erro),
+            const SizedBox(height: 16),
+            Text(_retirar ? 'Volta para' : 'Sai de', style: t.titleMedium),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final c in _contas)
+                  ChoiceChip(
+                      showCheckmark: false,
+                      avatar: Icon(iconeConta(c.tipo), size: 18),
+                      label: Text(c.nome),
+                      selected: _conta == c.id,
+                      onSelected: (_) => setState(() => _conta = c.id)),
+                if (!ligada)
+                  ChoiceChip(
+                      showCheckmark: false,
+                      avatar: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Só anotar'),
+                      selected: _conta == null,
+                      onSelected: (_) => setState(() => _conta = null)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(_conta == null
+                ? 'Não mexe no saldo das contas.'
+                : 'O saldo da conta muda e aparece no extrato. Não conta como '
+                    'gasto.'),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: _ok, child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TelaCategorias extends StatelessWidget {
+  final Armazem armazem;
+  const TelaCategorias({super.key, required this.armazem});
+
+  Future<String?> _nome(BuildContext context, [String? atual]) =>
+      showDialog<String>(
+          context: context,
+          builder: (_) => DialogoCategoria(
+              f: armazem.dados.financas, atual: atual));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Suas categorias')),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () async {
+            final n = await _nome(context);
+            if (n == null) return;
+            armazem.dados.financas.categorias.add(n);
+            armazem.salvar();
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('Nova'),
+        ),
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: armazem,
+            builder: (context, _) {
+              final f = armazem.dados.financas;
+              final t = Theme.of(context).textTheme;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+                children: [
+                  if (f.categorias.isEmpty)
+                    Text(
+                        'Você ainda não criou nenhuma. As que já vêm no app '
+                        'não podem ser mudadas.',
+                        style: t.bodyLarge),
+                  for (final c in f.categorias)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.label_outline),
+                      title: Text(c),
+                      subtitle: Text(switch (f.usosDaCategoria(c)) {
+                        0 => 'Ainda não usada',
+                        1 => 'Em 1 lançamento',
+                        final n => 'Em $n lançamentos',
+                      }),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Renomear $c',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () async {
+                              final n = await _nome(context, c);
+                              if (n == null || n == c) return;
+                              f.renomearCategoria(c, n);
+                              armazem.salvar();
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Apagar $c',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              if (!await confirmar(
+                                  context,
+                                  'Apagar $c?',
+                                  'O que estava nela passa para Outros.',
+                                  'Apagar')) {
+                                return;
+                              }
+                              f.apagarCategoria(c);
+                              armazem.salvar();
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
 }

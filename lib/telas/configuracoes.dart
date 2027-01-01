@@ -64,10 +64,15 @@ class TelaConfiguracoes extends StatelessWidget {
                   TelaAgua(armazem: armazem)),
               _Linha(
                   Icons.notifications_outlined,
-                  'Lembrete diário',
-                  p.lembrete
-                      ? 'Às ${dois(p.lembreteMin ~/ 60)}:${dois(p.lembreteMin % 60)}'
-                      : 'Desligado',
+                  'Avisos',
+                  !p.lembrete && !p.aguaAviso && !p.resumoSemana
+                      ? 'Desligados'
+                      : [
+                          if (p.lembrete)
+                            'Dia às ${dois(p.lembreteMin ~/ 60)}:${dois(p.lembreteMin % 60)}',
+                          if (p.aguaAviso) 'Água',
+                          if (p.resumoSemana) 'Resumo de domingo',
+                        ].join(', '),
                   TelaLembrete(armazem: armazem)),
             ]),
             _Grupo('Aplicativo', [
@@ -585,6 +590,41 @@ class TelaLembrete extends StatelessWidget {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(texto)));
 
+  Future<void> _ligar(
+      BuildContext context, bool ligar, VoidCallback mudar) async {
+    if (ligar && !await Nativo.pedirNotificacao()) {
+      if (context.mounted) {
+        _aviso(context,
+            'Libere as notificações do Aprumo nos ajustes do Android.');
+      }
+      return;
+    }
+    mudar();
+    await armazem.salvar();
+  }
+
+  Future<void> _janela(BuildContext context, bool inicio) async {
+    final p = armazem.perfil!;
+    final v = inicio ? p.aguaDe : p.aguaAte;
+    final h = await showTimePicker(
+        context: context,
+        helpText: inicio ? 'Que horas você acorda?' : 'Que horas você dorme?',
+        initialTime: TimeOfDay(hour: v ~/ 60, minute: v % 60));
+    if (h == null) return;
+    final m = h.hour * 60 + h.minute;
+    if (inicio ? m >= p.aguaAte - 60 : m <= p.aguaDe + 60) {
+      if (context.mounted) {
+        _aviso(context, 'O horário de dormir precisa ser depois do de acordar.');
+      }
+      return;
+    }
+    inicio ? p.aguaDe = m : p.aguaAte = m;
+    await armazem.salvar();
+  }
+
+  static String _hm(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:'
+      '${(m % 60).toString().padLeft(2, '0')}';
+
   Future<void> _lembrete(BuildContext context, bool ligar) async {
     final p = armazem.perfil!;
     if (ligar && !await Nativo.pedirNotificacao()) {
@@ -612,7 +652,7 @@ class TelaLembrete extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _Pagina(
         armazem: armazem,
-        titulo: 'Lembrete diário',
+        titulo: 'Avisos',
         filhos: (context) {
           final p = armazem.perfil!;
 
@@ -635,6 +675,52 @@ class TelaLembrete extends StatelessWidget {
             trailing: const Text('Mudar'),
             onTap: () => _hora(context),
           ),
+        const TituloSecao('Água'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Lembrar de beber água'),
+          subtitle: const Text('Dá para anotar 200, 300 ou 500 ml no próprio '
+              'aviso. Para quando você bate a meta.'),
+          value: p.aguaAviso,
+          onChanged: (v) => _ligar(context, v, () => p.aguaAviso = v),
+        ),
+        if (p.aguaAviso) ...[
+          EscolhaUnica<int>(
+            opcoes: const {
+              60: 'A cada 1 h',
+              90: '1 h 30',
+              120: '2 h',
+              180: '3 h',
+            },
+            valor: p.aguaCada,
+            aoMudar: (v) {
+              p.aguaCada = v;
+              armazem.salvar();
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.wb_sunny_outlined),
+            title: Text('Acorda às ${_hm(p.aguaDe)}'),
+            trailing: const Text('Mudar'),
+            onTap: () => _janela(context, true),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.bedtime_outlined),
+            title: Text('Dorme às ${_hm(p.aguaAte)}'),
+            trailing: const Text('Mudar'),
+            onTap: () => _janela(context, false),
+          ),
+        ],
+        const TituloSecao('Semana'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Resumo de domingo'),
+          subtitle: const Text('Às 18:30, com treino, sono e gastos da semana.'),
+          value: p.resumoSemana,
+          onChanged: (v) => _ligar(context, v, () => p.resumoSemana = v),
+        ),
           ];
         },
       );

@@ -8,15 +8,18 @@ Aprumo é um app Android para pôr a vida no prumo: treino, tarefas, metas e fin
 - **Corrida com GPS:** distância, ritmo e percurso, com a tela apagada.
 - **Evolução:** recordes, peso, medidas, fotos, níveis e recompensas.
 - **Tarefas e metas:** do dia, que se repetem, ou parte de algo maior.
-- **Finanças:** contas, cartões, parcelas, contas fixas e empréstimos, com a previsão de cada mês.
+- **Estudos:** matérias, cronômetro, revisões e contagem até a prova.
+- **Sono e água:** horas dormidas, o que atrapalhou, e meta de água em ml calculada para você.
+- **Finanças:** contas, cartões, parcelas, contas fixas, empréstimos, limites e objetivos, com a previsão de cada mês.
+- **Perfil e resumo da semana:** como você está, com nota de foco e comparação com a semana anterior.
 
 ## Instalar
 
-Baixe o arquivo `.apk` da [última versão](../../releases/latest) e abra no celular. O Android vai pedir permissão para instalar fora da Play Store. Depois disso, o app procura versões novas uma vez por dia.
+Baixe o arquivo `.apk` da [última versão](../../releases/latest) (o que termina em `arm64-v8a` é menor e serve na maioria dos celulares; o outro serve em todos) e abra no celular. O Android vai pedir permissão para instalar fora da Play Store. Depois disso, o app procura versões novas uma vez por dia.
 
 ## Privacidade
 
-O app não tem conta, anúncios nem coleta de dados. A única conexão que faz é com o GitHub, para saber se há versão nova. Dá para desligar no Perfil.
+O app não tem conta, anúncios nem coleta de dados. A única conexão que faz é com o GitHub, para saber se há versão nova. Dá para desligar nas Configurações.
 
 ## Compilar
 

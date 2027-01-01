@@ -1,46 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../corrida.dart';
 import '../foco.dart';
 import '../modelos.dart';
 import '../motor.dart';
 import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
-import '../widgets/trajeto.dart';
 import 'dialogos.dart';
 import 'fim_treino.dart';
 import 'hoje.dart';
+import 'meta_corrida.dart';
 import 'trilha.dart';
 
 class TelaEvolucao extends StatelessWidget {
   final Armazem armazem;
   const TelaEvolucao({super.key, required this.armazem});
 
-  void _corrida(BuildContext context, Sessao s) => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (c) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${s.titulo}, ${diaFalado(s.dia).toLowerCase()}',
-                    style: Theme.of(c).textTheme.headlineSmall),
-                Text('${s.km.toStringAsFixed(2).replaceAll('.', ',')} km em '
-                    '${s.minutos} min'),
-                const SizedBox(height: 12),
-                Trajeto(s.pontosGps),
-                const SizedBox(height: 12),
-                for (var i = 0; i < s.parciais.length; i++)
-                  Text('${i + 1}º km: ${ritmo(s.parciais[i])} min',
-                      style: Theme.of(c).textTheme.bodyLarge),
-              ],
-            ),
-          ),
-        ),
-      );
+  void _corrida(BuildContext context, Sessao s) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => TelaCorrida(sessao: s)));
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +52,23 @@ class TelaEvolucao extends StatelessWidget {
           motor: m,
           aoTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => TelaTrilha(armazem: armazem))),
+        ),
+        const SizedBox(height: 12),
+        ListTile(
+          tileColor: cores.surfaceContainerLow,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          leading: Icon(Icons.flag_outlined, color: cores.primary),
+          title: const Text('Meta de corrida'),
+          subtitle: Text(!m.temMetaCorrida
+              ? 'Escolha 3, 5, 10 km ou outra'
+              : m.modoLeve
+                  ? '${numero(d.perfil!.metaKm)} km, depois da liberação médica'
+                  : '${numero(d.perfil!.metaKm)} km. Hoje corre perto de '
+                      '${numero(m.kmHoje(hoje))} km sem parar'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => TelaMetaCorrida(armazem: armazem))),
         ),
         const TituloSecao('Peso'),
         Text(
@@ -129,7 +125,7 @@ class TelaEvolucao extends StatelessWidget {
                 '${nomeEsforco(s.esforco).toLowerCase()}, '
                 '${(s.razao * 100).round()}% feito'),
             trailing: Text('+${s.pontos}'),
-            onTap: s.pontosGps.contains(';') ? () => _corrida(context, s) : null,
+            onTap: s.km > 0 ? () => _corrida(context, s) : null,
           ),
       ],
     );

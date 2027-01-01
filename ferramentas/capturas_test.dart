@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aprumo/armazem.dart';
+import 'package:aprumo/estudos.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
@@ -14,6 +15,8 @@ import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_formularios.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
 import 'package:aprumo/telas/habitos.dart';
+import 'package:aprumo/telas/meta_corrida.dart';
+import 'package:aprumo/telas/semana.dart';
 import 'package:aprumo/telas/treino_guiado.dart';
 import 'package:aprumo/telas/trilha.dart';
 import 'package:aprumo/widgets/boneco.dart';
@@ -163,6 +166,35 @@ Future<Armazem> _exemplo() async {
         contaId: 'p', prazo: n + 11),
     Objetivo(id: 'o2', nome: 'Moto', alvo: 1500000, guardado: 90000),
   ]);
+  f.categorias.addAll(['Presentes', 'Cursos']);
+  a.perfil!
+    ..metaKm = 5
+    ..aguaAviso = true;
+  a.dados.estudos
+    ..materias.addAll([
+      Materia(id: 'm1', nome: 'Português', cor: 0, metaMin: 180),
+      Materia(id: 'm2', nome: 'Redes', cor: 1, metaMin: 240),
+      Materia(id: 'm3', nome: 'Matemática', cor: 2, metaMin: 120),
+    ])
+    ..provas.add(Prova(
+        id: 'p1', nome: 'Concurso', dia: chaveDia(maisDias(hoje, 45))))
+    ..registros.addAll([
+      for (var i = 0; i < 20; i++)
+        RegistroEstudo(
+            id: 'r$i',
+            materiaId: 'm${i % 3 + 1}',
+            dia: chaveDia(maisDias(hoje, -i)),
+            minutos: 25 + i % 4 * 20),
+    ])
+    ..assuntos.addAll([
+      Assunto(id: 's1', materiaId: 'm1', nome: 'Crase', proxima: chaveDia(hoje)),
+      Assunto(
+          id: 's2',
+          materiaId: 'm2',
+          nome: 'Modelo OSI',
+          etapa: 1,
+          proxima: chaveDia(maisDias(hoje, 5))),
+    ]);
   await a.salvar();
   return a;
 }
@@ -233,6 +265,9 @@ void main() {
     await t.tap(find.text('Calendário'));
     await t.pumpAndSettle();
     await foto(t, '07b_calendario');
+    await t.tap(find.text('Estudos'));
+    await t.pumpAndSettle();
+    await foto(t, '28_estudos');
   });
   testWidgets('finanças', (t) async {
     await abrir(t, altura: 2300);
@@ -313,6 +348,37 @@ void main() {
       await ir(t, w);
       await foto(t, f);
     }
+  });
+  testWidgets('semana, avisos, objetivos e conferência', (t) async {
+    await abrir(t, altura: 1300);
+    final c = a.dados.financas.cartoes.first;
+    for (final (w, f) in [
+      (TelaSemana(armazem: a) as Widget, '23_semana'),
+      (TelaLembrete(armazem: a), '24_avisos'),
+      (TelaCategorias(armazem: a), '26_categorias'),
+      (TelaMetaCorrida(armazem: a), '29_meta_corrida'),
+    ]) {
+      await ir(t, w);
+      await foto(t, f);
+    }
+    await ir(t, TelaFatura(armazem: a, cartao: c, mes: c.desde + 1));
+    await t.tap(find.byTooltip('Conferir com o banco'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Checkbox).first);
+    await t.enterText(find.byType(TextField), '300');
+    await t.pumpAndSettle();
+    await foto(t, '27_conferir');
+  });
+  testWidgets('guardar no objetivo', (t) async {
+    await abrir(t, altura: 1300);
+    await aba(t, 'Finanças');
+    await guia(t, 'Planejar');
+    final botao = find.text('Guardar ou retirar').last;
+    await t.ensureVisible(botao);
+    await t.pumpAndSettle();
+    await t.tap(botao);
+    await t.pumpAndSettle();
+    await foto(t, '25_guardar');
   });
   testWidgets('questionário', (t) async {
     SharedPreferences.setMockInitialValues({});

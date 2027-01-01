@@ -15,6 +15,7 @@ import 'fim_treino.dart';
 import 'financas_formularios.dart';
 import 'habitos.dart';
 import 'preparo_gps.dart';
+import 'semana.dart';
 import 'tarefas.dart';
 import 'treino_guiado.dart';
 import 'trilha.dart';
@@ -121,6 +122,20 @@ class TelaHoje extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         _Semana(motor: m, hoje: hoje),
+        if (hoje.weekday == 7 || hoje.weekday == 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ListTile(
+              tileColor: cores.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
+              leading: Icon(Icons.insights, color: cores.primary),
+              title: const Text('Veja como foi sua semana'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => TelaSemana(armazem: armazem))),
+            ),
+          ),
         const SizedBox(height: 16),
         if (parado != null)
           Padding(

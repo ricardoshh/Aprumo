@@ -28,8 +28,9 @@ const motivosBons = [
 ];
 
 /// 450 -> "7 h 30"
-String horas(int min) =>
-    '${min ~/ 60} h${min % 60 == 0 ? '' : ' ${(min % 60).toString().padLeft(2, '0')}'}';
+String horas(int min) => min > 0 && min < 60
+    ? '$min min'
+    : '${min ~/ 60} h${min % 60 == 0 ? '' : ' ${(min % 60).toString().padLeft(2, '0')}'}';
 
 /// 1850 -> "1,85 L"
 String litros(int ml) {

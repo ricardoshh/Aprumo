@@ -627,4 +627,30 @@ void main() {
       (dia1, 35),
     ]);
   });
+
+  test('avisos: valores de partida em dados antigos, e salvos depois', () {
+    final m = criar();
+    final j = m.p.toJson();
+    const novos = ['agAv', 'agDe', 'agAte', 'agCada', 'resSem', 'pediu'];
+    for (final k in novos) {
+      expect(j.containsKey(k), isTrue, reason: k);
+      j.remove(k);
+    }
+    List<Object> ler(Perfil p) => [
+          p.aguaAviso, p.aguaDe, p.aguaAte, p.aguaCada, p.resumoSemana, //
+          p.pediuAviso,
+        ];
+    Perfil volta(Map<String, dynamic> x) => Perfil.fromJson(
+        Map<String, dynamic>.from(jsonDecode(jsonEncode(x)) as Map));
+    final p = volta(j);
+    expect(ler(p), [false, 480, 1320, 120, true, false]);
+    p
+      ..aguaAviso = true
+      ..aguaDe = 360
+      ..aguaAte = 1380
+      ..aguaCada = 90
+      ..resumoSemana = false
+      ..pediuAviso = true;
+    expect(ler(volta(p.toJson())), [true, 360, 1380, 90, false, true]);
+  });
 }

@@ -90,6 +90,17 @@ class Armazem extends ChangeNotifier {
     await _prefs.remove(_chaveAndamento);
   }
 
+  /// Traz a água anotada pelo aviso, com o app fechado.
+  Future<void> receberAgua() async {
+    if (dados.perfil == null) return;
+    final l = await Nativo.aguaPendente();
+    if (l.isEmpty) return;
+    for (final (dia, ml) in l) {
+      dados.diario.putIfAbsent(dia, Diario.new).goles.add(ml);
+    }
+    await salvar();
+  }
+
   void ajustarHoje(Ajuste? a) {
     ajuste = a;
     notifyListeners();
