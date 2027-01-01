@@ -8,6 +8,7 @@ import '../nativo.dart';
 import '../voz.dart';
 import '../widgets/boneco.dart';
 import '../widgets/comuns.dart';
+import 'ajustar_hoje.dart';
 import 'dialogos.dart';
 import 'habitos.dart';
 import 'trilha.dart';
@@ -85,6 +86,16 @@ class TelaConfiguracoes extends StatelessWidget {
                   TelaLembrete(armazem: armazem)),
             ]),
             _Grupo('Aplicativo', [
+              _Linha(
+                  Icons.widgets_outlined,
+                  'Widget',
+                  p.widgetValores ? 'Mostra o saldo' : 'Saldo escondido',
+                  TelaWidget(armazem: armazem)),
+              _Linha(
+                  Icons.today_outlined,
+                  'Tela Hoje',
+                  'O que aparece e em que ordem',
+                  TelaAjustarHoje(armazem: armazem)),
               _Linha(
                   Icons.lock_outline,
                   'Segurança e backup',
@@ -613,6 +624,68 @@ class TelaMapa extends StatelessWidget {
             },
           ),
         ],
+      );
+}
+
+/// Widget da tela inicial: como colocar e o que ele mostra.
+class TelaWidget extends StatelessWidget {
+  final Armazem armazem;
+  const TelaWidget({super.key, required this.armazem});
+
+  @override
+  Widget build(BuildContext context) => _Pagina(
+        armazem: armazem,
+        titulo: 'Widget',
+        filhos: (context) {
+          final p = armazem.perfil!;
+          final t = Theme.of(context).textTheme;
+          final oculto = p.trava || armazem.dados.financas.ocultar;
+          return [
+            Text(
+                'Mostra o treino de hoje, a água e o saldo na tela inicial do '
+                'celular. O botão +300 anota a água sem abrir o app.',
+                style: t.bodyLarge),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () async {
+                final msg = ScaffoldMessenger.of(context);
+                if (await Nativo.fixarWidget()) return;
+                msg.showSnackBar(const SnackBar(
+                    content: Text('Este celular não deixa colocar por aqui. '
+                        'Siga os passos abaixo.')));
+              },
+              icon: const Icon(Icons.add_to_home_screen),
+              label: const Text('Colocar na tela inicial'),
+            ),
+            const SizedBox(height: 16),
+            Text(
+                'Ou segure um espaço vazio da tela inicial, toque em Widgets, '
+                'procure Aprumo e arraste o Resumo do dia. Para mudar o '
+                'tamanho, segure o widget e puxe as bordas.',
+                style: t.bodyMedium),
+            const TituloSecao('Dinheiro'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Mostrar valores'),
+              subtitle: const Text('Saldo de agora e previsão do fim do mês. '
+                  'Quem olhar a tela do seu celular vai ver.'),
+              value: p.widgetValores,
+              onChanged: (v) {
+                p.widgetValores = v;
+                armazem.salvar();
+              },
+            ),
+            if (p.widgetValores && oculto)
+              Text(
+                  p.trava
+                      ? 'Os valores continuam escondidos porque o app pede '
+                          'senha ao abrir.'
+                      : 'Os valores continuam escondidos porque você os '
+                          'ocultou em Finanças.',
+                  style: t.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.error)),
+          ];
+        },
       );
 }
 

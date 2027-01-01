@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../divisao.dart';
 import '../financas.dart';
 import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
+import 'divisao.dart';
 import 'financas.dart';
 import 'financas_formularios.dart';
 import 'negativo.dart';
@@ -129,7 +131,14 @@ Future<void> _novoLimite(BuildContext context, Armazem armazem) async {
   final f = armazem.dados.financas;
   final livres = {
     for (final c in [...iconesCategoria.keys, ...f.categorias])
-      if (!const {'Cartão', 'Objetivos', 'Cobertura', 'Salário', 'Renda extra'}.contains(c) &&
+      if (!const {
+            'Cartão',
+            'Objetivos',
+            'Cobertura',
+            'Reembolso',
+            'Salário',
+            'Renda extra',
+          }.contains(c) &&
           !f.limites.containsKey(c))
         c,
   };
@@ -180,6 +189,7 @@ class AbaPlanejar extends StatelessWidget {
           .compareTo((gastos[a.key] ?? 0) / a.value));
     final total = limites.fold<int>(0, (a, e) => a + e.value);
     final usado = limites.fold<int>(0, (a, e) => a + (gastos[e.key] ?? 0));
+    final aReceber = x.pessoas().fold<int>(0, (a, p) => a + p.falta);
     final divida = x.dividas().fold<int>(0, (a, d) => a + d.total);
 
     return ListView(
@@ -217,6 +227,14 @@ class AbaPlanejar extends StatelessWidget {
                 ? 'Nenhum empréstimo ou parcela em aberto'
                 : 'Faltam ${_valor(f, divida)}',
             TelaDividas(armazem: armazem)),
+        _atalho(
+            context,
+            Icons.group_outlined,
+            'Divisão de gastos',
+            aReceber == 0
+                ? 'Quem te deve e quanto'
+                : 'Faltam te pagar ${_valor(f, aReceber)}',
+            TelaDivisao(armazem: armazem)),
         _atalho(context, Icons.calendar_month_outlined, 'Visão do ano',
             'Entradas, saídas e saldo mês a mês', TelaAno(armazem: armazem)),
         _atalho(context, Icons.trending_up, 'Sair do negativo',

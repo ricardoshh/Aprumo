@@ -15,6 +15,7 @@ const categoriasSemCorte = {
   'Cartão',
   'Objetivos',
   'Cobertura',
+  'Reembolso',
 };
 
 /// Parte do gasto que dá para cortar sem ser irreal. O resto fica em 30%.
@@ -59,13 +60,13 @@ class PlanoNegativo {
       if (c != null) {
         mes = c.faturaInicial(l);
         if (mes < c.desde || !_somam.contains(c.contaId)) continue;
-        valor = l.tipo == TipoLancamento.entrada ? -l.valor : l.valor;
+        valor = l.tipo == TipoLancamento.entrada ? -l.valor : l.minhaParte;
       } else {
         if (l.tipo != TipoLancamento.saida || !_somam.contains(l.contaId)) {
           continue;
         }
         mes = mesDaChave(l.dia);
-        valor = l.valor;
+        valor = l.minhaParte;
       }
       final m = out.putIfAbsent(mes, () => {});
       m[l.categoria] = (m[l.categoria] ?? 0) + valor;

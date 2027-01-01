@@ -68,6 +68,7 @@ class MainActivity : FlutterActivity() {
                     .putBoolean("avisoFatura", c.argument<Boolean>("avisoFatura") ?: false)
                     .putInt("avisoFaturaMin", c.argument<Int>("avisoFaturaMin") ?: 540)
                     .putString("faturas", c.argument<String>("faturas") ?: "{}")
+                    .putString("dinheiro", c.argument<String>("dinheiro") ?: "{}")
                     .putBoolean("lembrete", c.argument<Boolean>("lembrete") ?: false)
                     .putInt("minuto", c.argument<Int>("minuto") ?: 420)
                     .putString("repo", c.argument<String>("repo") ?: "")
@@ -77,9 +78,11 @@ class MainActivity : FlutterActivity() {
                     Agenda.prefs(this).edit().putLong("aguaEm", System.currentTimeMillis()).apply()
                 Agenda.agendar(this)
                 WidgetTreino.atualizar(this)
+                WidgetResumo.atualizar(this)
                 Atualizador.agendar(applicationContext)
                 r.success(null)
             }
+            "fixarWidget" -> r.success(WidgetResumo.fixar(this))
             "aguaPendente" -> r.success(Agenda.tirarPendentes(this))
             "pedirNotificacao" ->
                 if (Build.VERSION.SDK_INT < 33) r.success(true)

@@ -73,7 +73,7 @@ class Semana {
           // Compra que já vinha de antes não é gasto desta semana.
           l.primeira == 1 &&
           _dentro(l.dia)) {
-        v += l.valor;
+        v += l.minhaParte;
       }
     }
     for (final x in f.fixas) {

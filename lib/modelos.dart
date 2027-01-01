@@ -229,9 +229,17 @@ class Perfil {
   /// O pedido para mostrar avisos já foi feito.
   bool pediuAviso;
 
+  /// Ordem dos blocos da tela Hoje (vazia = a padrão) e os que a pessoa ligou
+  /// ou desligou. Ver blocos_hoje.dart.
+  List<String> blocosOrdem;
+  Map<String, bool> blocosLigados;
+
   /// Avisos de quando a fatura fecha e vence, e a hora em minutos.
   bool avisoFatura;
   int avisoFaturaMin;
+
+  /// Mostra o saldo no widget da tela inicial, à vista de quem olhar.
+  bool widgetValores;
 
   /// Voz do treino, a velocidade dela e se abaixa a música ao falar.
   bool voz;
@@ -295,6 +303,7 @@ class Perfil {
     this.pediuAviso = false,
     this.avisoFatura = true,
     this.avisoFaturaMin = 540,
+    this.widgetValores = false,
     this.voz = true,
     this.ritmoVoz = 0.5,
     this.baixarMusica = true,
@@ -310,9 +319,13 @@ class Perfil {
     this.cabelo = 0,
     this.atualizarSozinho = true,
     this.trava = false,
+    List<String>? blocosOrdem,
+    Map<String, bool>? blocosLigados,
     Set<String>? bloqueados,
     Map<String, String>? dores,
-  })  : bloqueados = bloqueados ?? {},
+  })  : blocosOrdem = blocosOrdem ?? [],
+        blocosLigados = blocosLigados ?? {},
+        bloqueados = bloqueados ?? {},
         dores = dores ?? {};
 
   Set<String> doresAtivas(DateTime hoje) => {
@@ -349,8 +362,11 @@ class Perfil {
         'resSem': resumoSemana,
         'mapa': mapaRuas,
         'pediu': pediuAviso,
+        if (blocosOrdem.isNotEmpty) 'hojeOrdem': blocosOrdem,
+        if (blocosLigados.isNotEmpty) 'hojeLiga': blocosLigados,
         'avFat': avisoFatura,
         'avFatMin': avisoFaturaMin,
+        'widVal': widgetValores,
         'voz': voz,
         'rvoz': ritmoVoz,
         'bmus': baixarMusica,
@@ -415,8 +431,12 @@ class Perfil {
       resumoSemana: j['resSem'] as bool? ?? true,
       mapaRuas: j['mapa'] as bool? ?? false,
       pediuAviso: j['pediu'] as bool? ?? false,
+      blocosOrdem: List<String>.from(j['hojeOrdem'] as List? ?? const []),
+      blocosLigados:
+          Map<String, bool>.from(j['hojeLiga'] as Map? ?? const {}),
       avisoFatura: j['avFat'] as bool? ?? true,
       avisoFaturaMin: (j['avFatMin'] as num?)?.toInt() ?? 540,
+      widgetValores: j['widVal'] as bool? ?? false,
       voz: j['voz'] as bool? ?? true,
       ritmoVoz: (j['rvoz'] as num?)?.toDouble() ?? 0.5,
       baixarMusica: j['bmus'] as bool? ?? true,

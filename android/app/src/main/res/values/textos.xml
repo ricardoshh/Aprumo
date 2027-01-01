@@ -2,4 +2,5 @@
     <string name="atalho_gasto">Lançar gasto</string>
     <string name="atalho_tarefa">Nova tarefa</string>
     <string name="atalho_treino">Treinar</string>
+    <string name="widget_beber">Anotar 300 ml de água</string>
 </resources>

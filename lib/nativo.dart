@@ -9,6 +9,7 @@ import 'financas.dart';
 import 'modelos.dart';
 import 'motor.dart';
 import 'semana.dart';
+import 'widget_resumo.dart';
 
 /// Situação do GPS durante a corrida.
 class EstadoGps {
@@ -104,6 +105,7 @@ class Nativo {
       'faturas': jsonEncode(avisosFatura(m.d.financas, hoje,
               valores: !m.p.trava && !m.d.financas.ocultar)
           .map((k, v) => MapEntry(k, v.toJson()))),
+      'dinheiro': jsonEncode(dinheiroWidget(m.p, m.d.financas, hoje)),
       'lembrete': m.p.lembrete,
       'minuto': m.p.lembreteMin,
       'repo': repositorioGitHub,
@@ -120,6 +122,11 @@ class Nativo {
       'nome': Estudos(d, agora).materia(c?.materiaId)?.nome ?? '',
     });
   }
+
+  /// Abre o pedido do Android para pôr o widget na tela inicial. False se o
+  /// celular não permite.
+  static Future<bool> fixarWidget() async =>
+      await _chamar<bool>('fixarWidget') ?? false;
 
   /// Água anotada pelo aviso com o app fechado: [(dia, ml)].
   static Future<List<(String, int)>> aguaPendente() async {

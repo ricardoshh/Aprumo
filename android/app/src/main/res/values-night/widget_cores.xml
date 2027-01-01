@@ -1,4 +1,5 @@
 <resources>
     <color name="widget_fundo">#FF5A1C10</color>
     <color name="widget_texto">#FFFFDAD2</color>
+    <color name="widget_trilho">#40FFDAD2</color>
 </resources>

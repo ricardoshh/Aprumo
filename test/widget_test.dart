@@ -5,7 +5,9 @@ import 'package:aprumo/estudos.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
+import 'package:aprumo/telas/ajustar_hoje.dart';
 import 'package:aprumo/telas/configuracoes.dart';
+import 'package:aprumo/telas/divisao.dart';
 import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
 import 'package:aprumo/telas/meta_corrida.dart';
@@ -265,6 +267,8 @@ void main() {
       'Mapa da corrida',
       'Água',
       'Avisos',
+      'Widget',
+      'Tela Hoje',
       'Segurança e backup',
       'Atualizações',
     ]) {
@@ -816,5 +820,117 @@ void main() {
     await t.pumpAndSettle();
     expect(a.perfil!.avisoFatura, isFalse);
     expect(find.textContaining('Libere as notificações'), findsOneWidget);
+  });
+
+  // Rola a lista da tela de cima, e não a das guias ou a de um campo.
+  Future<void> naLista(WidgetTester t, Finder f) async {
+    await t.scrollUntilVisible(f, 150,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).last,
+                matching: find.byType(Scrollable))
+            .first);
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('dividir um gasto, ver quem deve e receber', (t) async {
+    final a = await pronto(t);
+    final f = a.dados.financas;
+    f.contas.add(Conta(id: 'c', nome: 'Banco', saldoInicial: 100000));
+    await ir(t, a, FormLancamento(armazem: a));
+    await t.enterText(find.byType(TextField).first, '60');
+    await naLista(t, find.text('Tem parte de outra pessoa'));
+    await t.tap(find.text('Tem parte de outra pessoa'));
+    await t.pumpAndSettle();
+
+    // Sem dizer de quem é, não salva.
+    await naLista(t, find.text('Salvar'));
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(f.lancamentos, isEmpty);
+
+    await naLista(t, find.text('Nova pessoa'));
+    await t.tap(find.text('Nova pessoa'));
+    await t.pumpAndSettle();
+    await t.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'Bia');
+    await t.tap(find.text('Adicionar'));
+    await t.pumpAndSettle();
+    expect(find.text('Bia: ${reais(3000)}. Você: ${reais(3000)}'),
+        findsOneWidget);
+    await naLista(t, find.text('Salvar'));
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(f.lancamentos.single.deOutros, {'Bia': 3000});
+
+    // Pelo Resumo de Finanças.
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    await naLista(t, find.text('A receber: ${reais(3000)}'));
+    await t.tap(find.text('A receber: ${reais(3000)}'));
+    await t.pumpAndSettle();
+    expect(find.byType(TelaDivisao), findsOneWidget);
+    await naLista(t, find.text('Me pagou'));
+    await t.tap(find.text('Me pagou'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Salvar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Salvar'));
+    await t.pumpAndSettle();
+    expect(find.text('Tudo pago.'), findsOneWidget);
+    expect(Caixa(f, DateTime.now()).saldoAtual, 97000);
+  });
+
+  testWidgets('divisão de gastos abre pela aba Planejar, mesmo vazia',
+      (t) async {
+    final a = await pronto(t);
+    a.dados.financas.contas.add(Conta(id: 'c', nome: 'Banco'));
+    await t.pumpWidget(MeuApp(armazem: a));
+    await t.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Finanças')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('A receber'), findsNothing);
+    final guia = find.descendant(
+        of: find.byType(TabBar), matching: find.text('Planejar'));
+    await t.ensureVisible(guia);
+    await t.pumpAndSettle();
+    await t.tap(guia);
+    await t.pumpAndSettle();
+    await naLista(t, find.text('Divisão de gastos'));
+    await t.tap(find.text('Divisão de gastos'));
+    await t.pumpAndSettle();
+    expect(find.byType(TelaDivisao), findsOneWidget);
+    expect(find.textContaining('Tem parte de outra pessoa'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a tela Hoje abre o próprio ajuste e obedece a ele', (t) async {
+    final a = await pronto(t);
+    await t.pumpWidget(MeuApp(armazem: a));
+    expect(find.text('Esta semana'), findsOneWidget);
+    await naLista(t, find.text('Ajustar esta tela'));
+    await t.tap(find.text('Ajustar esta tela'));
+    await t.pumpAndSettle();
+    expect(find.byType(TelaAjustarHoje), findsOneWidget);
+    await t.tap(find.byType(Switch).first); // Semana, a primeira da lista.
+    await t.pumpAndSettle();
+    expect(a.perfil!.blocosLigados, {'semana': false});
+    t.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await t.pumpAndSettle();
+    expect(find.text('Esta semana', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('widget: sem Android, explica como colocar', (t) async {
+    final a = await pronto(t);
+    await ir(t, a, TelaWidget(armazem: a));
+    await naLista(t, find.text('Colocar na tela inicial'));
+    await t.tap(find.text('Colocar na tela inicial'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Siga os passos abaixo'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../blocos_hoje.dart';
 import '../financas.dart';
 import '../modelos.dart';
 import '../motor.dart';
@@ -10,10 +11,13 @@ import '../nativo.dart';
 import '../recompensas.dart';
 import '../widgets/boneco.dart';
 import '../widgets/comuns.dart';
+import 'ajustar_hoje.dart';
 import 'dialogos.dart';
 import 'estudos.dart';
 import 'fim_treino.dart';
+import 'financas.dart';
 import 'financas_formularios.dart';
+import 'financas_planejar.dart';
 import 'habitos.dart';
 import 'preparo_gps.dart';
 import 'semana.dart';
@@ -102,6 +106,206 @@ class TelaHoje extends StatelessWidget {
     final vencer = Caixa(armazem.dados.financas, hoje).aVencer(3);
     final parado = armazem.andamento;
     final treinosFeitos = previstos.where(feitos.contains).toList();
+    final f = armazem.dados.financas;
+    final ativos = blocosAtivos(armazem.perfil!);
+    final estudando = armazem.dados.estudos.cronometro != null;
+
+    // O que não pode ser escondido: aparece no lugar do bloco, ou no topo.
+    final interrompido = [
+      if (parado != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: _Interrompido(
+            andamento: parado,
+            aoContinuar: () => _continuar(context, parado),
+            aoDescartar: () async {
+              if (await confirmar(context, 'Descartar o treino?',
+                  'O que você já fez nele será perdido.', 'Descartar')) {
+                await armazem.limparAndamento();
+              }
+            },
+          ),
+        ),
+    ];
+    List<Widget> conteudo(String id) => switch (id) {
+          'semana' => [_Semana(motor: m, hoje: hoje)],
+          'resumo' => [
+            if (hoje.weekday == 7 || hoje.weekday == 1)
+              ListTile(
+                  tileColor: cores.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  leading: Icon(Icons.insights, color: cores.primary),
+                  title: const Text('Veja como foi sua semana'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => TelaSemana(armazem: armazem))),
+                ),
+          ],
+          'treino' => [
+            ...interrompido,
+            for (final tipo in faltam)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: CartaoTreino(
+                  treino: m.montar(tipo, hoje),
+                  destaque: parado == null && tipo == faltam.first,
+                  aoAjustar: () => _ajustar(context),
+                  aoComecar: (x) => _abrir(context, x),
+                ),
+              ),
+            if (previstos.isEmpty)
+              const _Aviso(
+                anim: 'respiracao',
+                titulo: 'Hoje é descanso',
+                texto: 'O músculo cresce na recuperação.',
+              )
+            else if (faltam.isEmpty)
+              const _Aviso(
+                anim: 'polichinelo',
+                titulo: 'Treino do dia feito',
+                texto: 'Agora é comer bem e dormir.',
+              ),
+          ],
+          'estudos' => [
+            if (armazem.dados.estudos.materias.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: CartaoEstudoHoje(armazem: armazem),
+              ),
+          ],
+          'contas' => [
+            if (vencer.isNotEmpty) ...[
+              const TituloSecao('Contas a pagar'),
+              for (final x in vencer)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: Text(x.descricao),
+                  subtitle: Text(x.dia.compareTo(k) < 0
+                      ? 'Atrasada desde ${diaCurto(x.dia)}'
+                      : 'Vence ${diaFalado(x.dia).toLowerCase()}'),
+                  trailing: Text(armazem.dados.financas.ocultar
+                      ? '••••'
+                      : reais(-x.valor)),
+                  onTap: () => acoesMovimento(context, armazem, x),
+                ),
+            ],
+          ],
+          'tarefas' => [
+            Row(
+              children: [
+                const Expanded(child: TituloSecao('Tarefas')),
+                Padding(
+                  padding: const EdgeInsets.only(top: 18),
+                  child: IconButton(
+                      tooltip: 'Nova tarefa',
+                      onPressed: () => editarTarefa(context, armazem),
+                      icon: const Icon(Icons.add_circle_outline)),
+                ),
+              ],
+            ),
+            if (pendentes.isEmpty)
+              Text(prontas.isEmpty ? 'Nada marcado para hoje.' : 'Tudo resolvido.',
+                  style: t.bodyLarge),
+            for (final x in pendentes)
+              LinhaTarefa(
+                  armazem: armazem, tarefa: x, mostrarDia: x.atrasada(hoje)),
+          ],
+          'lembretes' => [
+            if (m.pesagemPendente(hoje))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.monitor_weight_outlined),
+                title: const Text('Registrar o peso da semana'),
+                trailing: const Text('+10'),
+                onTap: () => pedirPeso(context, armazem),
+              ),
+            if (m.avaliacaoPendente(hoje))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.speed),
+                title: const Text('Refazer o teste do mês'),
+                trailing: const Text('+50'),
+                onTap: () => abrirTeste(context, armazem),
+              ),
+          ],
+          'sono' => [CartaoSono(armazem: armazem)],
+          'agua' => [CartaoAgua(armazem: armazem)],
+          'direcao' => [
+            if (sugestoes.isNotEmpty) ...[
+              const TituloSecao('Sua direção'),
+              _direcao(sugestoes.first, t, cores),
+              if (sugestoes.length > 1)
+                _Dobra(
+                  titulo: 'Ver mais ${sugestoes.length - 1}',
+                  filhos: [
+                    for (final s in sugestoes.skip(1)) _direcao(s, t, cores),
+                  ],
+                ),
+            ],
+          ],
+          'feito' => [
+            if (treinosFeitos.isNotEmpty || prontas.isNotEmpty)
+              _Dobra(
+                titulo: 'Feito hoje: ${treinosFeitos.length + prontas.length}',
+                filhos: [
+                  for (final tipo in treinosFeitos)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.check_circle, color: cores.primary),
+                      title: Text(nomesTreino[tipo]!),
+                    ),
+                  for (final x in prontas) LinhaTarefa(armazem: armazem, tarefa: x),
+                ],
+              ),
+          ],
+          'extra' => [
+            _Dobra(
+              titulo: 'Fazer um treino extra',
+              filhos: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final tipo in TipoTreino.values)
+                        if (!faltam.contains(tipo))
+                          ActionChip(
+                            avatar: Icon(iconeTreino(tipo), size: 18),
+                            label: Text(nomesTreino[tipo]!),
+                            onPressed: () => _previa(context, m.montar(tipo, hoje)),
+                          ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          'saldo' => [if (f.contas.isNotEmpty) _saldo(context, f, hoje)],
+          'objetivo' => _objetivo(context, f, hoje),
+          _ => const [],
+        };
+
+    final corpo = <Widget>[
+      if (!ativos.contains('treino')) ...interrompido,
+      if (!ativos.contains('estudos') && estudando)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: CartaoEstudoHoje(armazem: armazem),
+        ),
+    ];
+    String? antes;
+    for (final id in ativos) {
+      final l = conteudo(id);
+      if (l.isEmpty) continue;
+      final e = espacoAntes(antes, id);
+      if (e > 0) corpo.add(SizedBox(height: e));
+      corpo.addAll(l);
+      antes = id;
+    }
+    void ajustarTela() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => TelaAjustarHoje(armazem: armazem)));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -122,164 +326,87 @@ class TelaHoje extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        _Semana(motor: m, hoje: hoje),
-        if (hoje.weekday == 7 || hoje.weekday == 1)
+        ...corpo,
+        if (corpo.isEmpty) ...[
+          const SizedBox(height: 24),
+          Text('Nada para mostrar aqui',
+              textAlign: TextAlign.center, style: t.titleLarge),
+          const SizedBox(height: 8),
+          Text('Escolha o que quer ver quando abrir o app.',
+              textAlign: TextAlign.center, style: t.bodyLarge),
+          const SizedBox(height: 16),
+          FilledButton(
+              onPressed: ajustarTela, child: const Text('Montar a tela Hoje')),
+        ] else
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: ListTile(
-              tileColor: cores.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20)),
-              leading: Icon(Icons.insights, color: cores.primary),
-              title: const Text('Veja como foi sua semana'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => TelaSemana(armazem: armazem))),
+            padding: const EdgeInsets.only(top: 16),
+            child: Center(
+              child: TextButton.icon(
+                  onPressed: ajustarTela,
+                  icon: const Icon(Icons.tune, size: 18),
+                  label: const Text('Ajustar esta tela')),
             ),
           ),
-        const SizedBox(height: 16),
-        if (parado != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: _Interrompido(
-              andamento: parado,
-              aoContinuar: () => _continuar(context, parado),
-              aoDescartar: () async {
-                if (await confirmar(context, 'Descartar o treino?',
-                    'O que você já fez nele será perdido.', 'Descartar')) {
-                  await armazem.limparAndamento();
-                }
-              },
-            ),
-          ),
-        for (final tipo in faltam)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: CartaoTreino(
-              treino: m.montar(tipo, hoje),
-              destaque: parado == null && tipo == faltam.first,
-              aoAjustar: () => _ajustar(context),
-              aoComecar: (x) => _abrir(context, x),
-            ),
-          ),
-        if (previstos.isEmpty)
-          const _Aviso(
-            anim: 'respiracao',
-            titulo: 'Hoje é descanso',
-            texto: 'O músculo cresce na recuperação.',
-          )
-        else if (faltam.isEmpty)
-          const _Aviso(
-            anim: 'polichinelo',
-            titulo: 'Treino do dia feito',
-            texto: 'Agora é comer bem e dormir.',
-          ),
-        if (armazem.dados.estudos.materias.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: CartaoEstudoHoje(armazem: armazem),
-          ),
-        if (vencer.isNotEmpty) ...[
-          const TituloSecao('Contas a pagar'),
-          for (final x in vencer)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.receipt_long_outlined),
-              title: Text(x.descricao),
-              subtitle: Text(x.dia.compareTo(k) < 0
-                  ? 'Atrasada desde ${diaCurto(x.dia)}'
-                  : 'Vence ${diaFalado(x.dia).toLowerCase()}'),
-              trailing: Text(armazem.dados.financas.ocultar
-                  ? '••••'
-                  : reais(-x.valor)),
-              onTap: () => acoesMovimento(context, armazem, x),
-            ),
-        ],
-        Row(
-          children: [
-            const Expanded(child: TituloSecao('Tarefas')),
-            Padding(
-              padding: const EdgeInsets.only(top: 18),
-              child: IconButton(
-                  tooltip: 'Nova tarefa',
-                  onPressed: () => editarTarefa(context, armazem),
-                  icon: const Icon(Icons.add_circle_outline)),
-            ),
-          ],
-        ),
-        if (pendentes.isEmpty)
-          Text(prontas.isEmpty ? 'Nada marcado para hoje.' : 'Tudo resolvido.',
-              style: t.bodyLarge),
-        for (final x in pendentes)
-          LinhaTarefa(
-              armazem: armazem, tarefa: x, mostrarDia: x.atrasada(hoje)),
-        if (m.pesagemPendente(hoje))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.monitor_weight_outlined),
-            title: const Text('Registrar o peso da semana'),
-            trailing: const Text('+10'),
-            onTap: () => pedirPeso(context, armazem),
-          ),
-        if (m.avaliacaoPendente(hoje))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.speed),
-            title: const Text('Refazer o teste do mês'),
-            trailing: const Text('+50'),
-            onTap: () => abrirTeste(context, armazem),
-          ),
-        const SizedBox(height: 16),
-        CartaoSono(armazem: armazem),
-        const SizedBox(height: 12),
-        CartaoAgua(armazem: armazem),
-        if (sugestoes.isNotEmpty) ...[
-          const TituloSecao('Sua direção'),
-          _direcao(sugestoes.first, t, cores),
-          if (sugestoes.length > 1)
-            _Dobra(
-              titulo: 'Ver mais ${sugestoes.length - 1}',
-              filhos: [
-                for (final s in sugestoes.skip(1)) _direcao(s, t, cores),
-              ],
-            ),
-        ],
-        const SizedBox(height: 8),
-        if (treinosFeitos.isNotEmpty || prontas.isNotEmpty)
-          _Dobra(
-            titulo: 'Feito hoje: ${treinosFeitos.length + prontas.length}',
-            filhos: [
-              for (final tipo in treinosFeitos)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.check_circle, color: cores.primary),
-                  title: Text(nomesTreino[tipo]!),
-                ),
-              for (final x in prontas) LinhaTarefa(armazem: armazem, tarefa: x),
-            ],
-          ),
-        _Dobra(
-          titulo: 'Fazer um treino extra',
-          filhos: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final tipo in TipoTreino.values)
-                    if (!faltam.contains(tipo))
-                      ActionChip(
-                        avatar: Icon(iconeTreino(tipo), size: 18),
-                        label: Text(nomesTreino[tipo]!),
-                        onPressed: () => _previa(context, m.montar(tipo, hoje)),
-                      ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ],
     );
+  }
+
+  Widget _cartao(BuildContext context, IconData icone, String titulo,
+          String texto, VoidCallback aoTocar) =>
+      ListTile(
+        tileColor: Theme.of(context).colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        leading: Icon(icone, color: Theme.of(context).colorScheme.primary),
+        title: Text(titulo),
+        subtitle: Text(texto),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: aoTocar,
+      );
+
+  Widget _saldo(BuildContext context, DadosFinanceiros f, DateTime hoje) {
+    final x = Caixa(f, hoje);
+    final r = x.visao(x.mesAtual, x.mesAtual).single;
+    String v(int n) => f.ocultar ? r'R$ ••••' : reais(n);
+    return _cartao(
+      context,
+      Icons.account_balance_wallet_outlined,
+      'Fim do mês: ${v(r.fim)}',
+      'Você tem agora ${v(x.saldoAtual)}',
+      () => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Finanças')),
+          body: ListenableBuilder(
+            listenable: armazem,
+            builder: (_, __) => TelaFinancas(armazem: armazem),
+          ),
+        ),
+      )),
+    );
+  }
+
+  /// O objetivo com a maior parte já guardada, entre os que faltam.
+  List<Widget> _objetivo(
+      BuildContext context, DadosFinanceiros f, DateTime hoje) {
+    final x = Caixa(f, hoje);
+    final l = [
+      for (final o in f.objetivos)
+        if (x.guardado(o) < o.alvo) (o, x.guardado(o)),
+    ]..sort((a, b) => (b.$2 / b.$1.alvo).compareTo(a.$2 / a.$1.alvo));
+    if (l.isEmpty) return const [];
+    final (o, tem) = l.first;
+    final parte = '${(tem / o.alvo * 100).floor()}%';
+    return [
+      _cartao(
+        context,
+        Icons.flag_outlined,
+        '${o.nome}: $parte',
+        f.ocultar
+            ? r'Falta R$ ••••'
+            : 'Falta ${reais(o.alvo - tem)} de ${reais(o.alvo)}',
+        () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => FormObjetivo(armazem: armazem, objetivo: o))),
+      ),
+    ];
   }
 
   Widget _direcao(String s, TextTheme t, ColorScheme cores) => Padding(

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../divisao.dart';
 import '../financas.dart';
 import '../widgets/comuns.dart';
 import '../widgets/grafico.dart';
+import 'divisao.dart';
 import 'financas_formularios.dart';
 import 'financas_planejar.dart';
 import 'negativo.dart';
@@ -30,11 +32,12 @@ const iconesCategoria = <String, IconData>{
   'Cartão': Icons.credit_card,
   'Objetivos': Icons.savings_outlined,
   'Cobertura': Icons.task_alt,
+  'Reembolso': Icons.group_outlined,
   'Outros': Icons.label_outline,
 };
 
 /// Usadas pelo próprio app: não se escolhem num lançamento.
-const categoriasDoApp = {'Cartão', 'Objetivos', 'Cobertura'};
+const categoriasDoApp = {'Cartão', 'Objetivos', 'Cobertura', 'Reembolso'};
 
 IconData iconeCategoria(String c) =>
     iconesCategoria[c] ?? Icons.label_outline;
@@ -139,6 +142,7 @@ class _TelaFinancasState extends State<TelaFinancas> {
     final total = gastos.fold(0, (a, g) => a + g.$2);
     final totalAntes = antes.values.fold(0, (a, v) => a + v);
     final previsao = x.visao(x.mesAtual, x.mesAtual + 5);
+    final aReceber = passado ? 0 : x.aReceberAte(_mes);
     final seguinte = nomesMes[(_mes + 1) % 12].toLowerCase();
     final vencer = atual ? x.aVencer(7) : const <Movimento>[];
     final estouros = [
@@ -193,6 +197,21 @@ class _TelaFinancasState extends State<TelaFinancas> {
             ),
           ),
         ),
+        if (aReceber > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ListTile(
+              tileColor: cores.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
+              leading: const Icon(Icons.group_outlined),
+              title: Text('A receber: ${_r(aReceber)}'),
+              subtitle: const Text('O que outras pessoas te devem até este '
+                  'mês. Não entra na previsão.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _ir(TelaDivisao(armazem: widget.armazem)),
+            ),
+          ),
         if (!passado && r.fim < 0)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -279,6 +298,7 @@ class _TelaFinancasState extends State<TelaFinancas> {
   Widget _contas(Caixa x, TextTheme t) {
     final dividas = x.dividas();
     final m = x.mesAtual;
+    final aReceber = x.pessoas().fold<int>(0, (a, p) => a + p.falta);
     final vivas = f.fixas.where((e) => e.fim == null || e.fim! >= m).length;
     return ListView(
       padding: _margem,
@@ -320,6 +340,14 @@ class _TelaFinancasState extends State<TelaFinancas> {
           valor: _r(dividas.fold(0, (a, d) => a + d.total)),
           aoTocar: () => _ir(TelaDividas(armazem: widget.armazem)),
         ),
+        if (aReceber > 0)
+          _cartao(
+            icone: Icons.group_outlined,
+            titulo: 'A receber',
+            nota: 'Gastos divididos com outras pessoas',
+            valor: _r(aReceber),
+            aoTocar: () => _ir(TelaDivisao(armazem: widget.armazem)),
+          ),
       ],
     );
   }
@@ -458,7 +486,8 @@ class _TelaFinancasState extends State<TelaFinancas> {
       title: Text('${m.descricao}${m.detalhe.isEmpty ? '' : ' (${m.detalhe})'}'),
       subtitle: Text(
           '${diaCurto(m.dia)}, ${m.feito ? 'feito' : atrasado ? 'atrasado' : 'previsto'}'
-          '${f.contas.length > 1 ? ', ${x.conta(m.contaId)?.nome ?? ''}' : ''}',
+          '${f.contas.length > 1 ? ', ${x.conta(m.contaId)?.nome ?? ''}' : ''}'
+          '${m.lancamento?.dividido ?? false ? ', dividido' : ''}',
           style: atrasado ? TextStyle(color: cores.error) : null),
       trailing: Text(
         '${m.valor > 0 ? '+ ' : ''}${_r(m.valor)}',
@@ -637,6 +666,7 @@ class _ExtratoState extends State<_Extrato> {
             'parcelas ${l.primeira} a ${l.parcelas}'
           else if (l.parcelas > 1)
             'em ${l.parcelas} vezes',
+          if (l.dividido) 'dividida',
         ].join(', ')),
         trailing: Text(
             l.tipo == TipoLancamento.entrada
@@ -903,6 +933,8 @@ class _TelaFaturaState extends State<TelaFatura> {
                       diaCurto(i.dia),
                       if (i.detalhe.isNotEmpty) i.detalhe,
                       if (i.fixa != null) 'todo mês',
+                      if (i.deOutros.isNotEmpty)
+                        'sua parte ${reais(i.minhaParte)}',
                     ].join(', ')),
                     trailing: Text(reais(i.valor),
                         style: const TextStyle(

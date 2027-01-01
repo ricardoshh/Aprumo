@@ -8,11 +8,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aprumo/armazem.dart';
+import 'package:aprumo/blocos_hoje.dart';
 import 'package:aprumo/estudos.dart';
 import 'package:aprumo/financas.dart';
 import 'package:aprumo/main.dart';
 import 'package:aprumo/modelos.dart';
+import 'package:aprumo/telas/ajustar_hoje.dart';
 import 'package:aprumo/telas/configuracoes.dart';
+import 'package:aprumo/telas/divisao.dart';
 import 'package:aprumo/telas/financas.dart';
 import 'package:aprumo/telas/financas_formularios.dart';
 import 'package:aprumo/telas/financas_planejar.dart';
@@ -369,6 +372,85 @@ void main() {
     f.fixas.firstWhere((x) => x.entrada).valor = 150000;
   }
 
+  Lancamento dividido() => Lancamento(
+      id: 'd0',
+      tipo: TipoLancamento.saida,
+      descricao: 'Churrasco de sábado',
+      valor: 24000,
+      dia: chaveDia(DateTime.now()),
+      cartaoId: 'k',
+      categoria: 'Lazer',
+      parcelas: 2,
+      divisao: 'igual',
+      partes: {'Bruno': 0, 'Carla': 0});
+
+  /// Bruno deve 4 parcelas e já pagou uma parte; Carla deve um jantar.
+  void dividir() {
+    final hoje = chaveDia(DateTime.now());
+    a.dados.financas.lancamentos.addAll([
+      Lancamento(
+          id: 'd1',
+          tipo: TipoLancamento.saida,
+          descricao: 'Tênis do Bruno',
+          valor: 40000,
+          dia: hoje,
+          cartaoId: 'k',
+          categoria: 'Roupas',
+          parcelas: 4,
+          divisao: 'toda',
+          partes: {'Bruno': 0}),
+      Lancamento(
+          id: 'd2',
+          tipo: TipoLancamento.saida,
+          descricao: 'Jantar',
+          valor: 9000,
+          dia: hoje,
+          contaId: 'c',
+          categoria: 'Comida fora',
+          divisao: 'igual',
+          partes: {'Carla': 0}),
+      Lancamento(
+          id: 'd3',
+          tipo: TipoLancamento.entrada,
+          descricao: 'Bruno pagou',
+          valor: 3000,
+          dia: hoje,
+          contaId: 'c',
+          categoria: 'Reembolso',
+          pessoa: 'Bruno'),
+    ]);
+  }
+
+  testWidgets('divisão de gastos', (t) async {
+    await abrir(t, altura: 1550);
+    await ir(t, FormLancamento(armazem: a, rascunho: dividido()));
+    await foto(t, '40_dividir_gasto');
+    dividir();
+    await abrir(t, altura: 1100);
+    await ir(t, TelaDivisao(armazem: a));
+    await foto(t, '41_divisao');
+  });
+  testWidgets('hoje do seu jeito e widget', (t) async {
+    await abrir(t, altura: 1450);
+    await ir(t, TelaAjustarHoje(armazem: a));
+    await foto(t, '42_ajustar_hoje');
+    await ir(t, TelaWidget(armazem: a));
+    await foto(t, '44_widget_config');
+    // Dinheiro e água no alto, sem conselhos nem treino extra.
+    a.perfil!
+      ..blocosOrdem = ['saldo', 'objetivo', 'agua', 'treino', 'tarefas']
+      ..blocosLigados = {
+        'saldo': true,
+        'objetivo': true,
+        for (final x in ['semana', 'direcao', 'extra', 'feito', 'sono'])
+          x: false,
+      };
+    t.state<NavigatorState>(find.byType(Navigator).first)
+        .popUntil((r) => r.isFirst);
+    await a.salvar();
+    await t.pumpAndSettle();
+    await foto(t, '43_hoje_personalizada');
+  });
   testWidgets('parcelas em lote, simulador e avisos', (t) async {
     await abrir(t, altura: 1300);
     await ir(t, TelaParcelasLote(armazem: a, cartaoId: 'k'));
@@ -659,6 +741,9 @@ void main() {
         TelaVoz(armazem: a),
         TelaMapa(armazem: a),
         TelaLembrete(armazem: a),
+        TelaWidget(armazem: a),
+        TelaAjustarHoje(armazem: a),
+        TelaDivisao(armazem: a),
         TelaSeguranca(armazem: a),
         TelaAtualizacoes(armazem: a),
         TelaSono(armazem: a),
@@ -702,6 +787,23 @@ void main() {
       onde = 'Simulador com resultado';
       await ir(t, TelaSimulador(armazem: a));
       await simular(t, '12000');
+      dividir();
+      onde = 'Divisão com pessoas';
+      await ir(t, TelaDivisao(armazem: a));
+      for (final x in ['O que falta (4)', 'Já te pagou ${reais(3000)}']) {
+        await t.ensureVisible(find.text(x));
+        await t.pumpAndSettle();
+        await t.tap(find.text(x));
+        await t.pumpAndSettle();
+      }
+      onde = 'Lançamento dividido';
+      await ir(t, FormLancamento(armazem: a, rascunho: dividido()));
+      onde = 'Hoje com todos os blocos';
+      t.state<NavigatorState>(find.byType(Navigator).first)
+          .popUntil((r) => r.isFirst);
+      await t.pumpAndSettle();
+      a.perfil!.blocosLigados = {for (final b in blocosHoje) b.id: true};
+      await aba(t, 'Hoje');
       onde = 'Plano com mês negativo';
       apertar();
       await ir(t, TelaPlanoNegativo(armazem: a));

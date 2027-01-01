@@ -36,7 +36,7 @@ object Agenda {
     }
 
     fun abrirApp(c: Context, ir: String? = null): PendingIntent = PendingIntent.getActivity(
-        c, when (ir) { null -> 1; "semana" -> 4; "agua" -> 5; "financas" -> 6; else -> 3 },
+        c, when (ir) { null -> 1; "semana" -> 4; "agua" -> 5; "financas" -> 6; "treino" -> 10; else -> 3 },
         Intent(c, MainActivity::class.java)
             .apply { if (ir != null) putExtra("ir", ir) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -185,7 +185,13 @@ object Agenda {
         return if (r < 0) null else r >= BLOCO
     }
 
+    /** Logo depois da meia-noite, só se há o widget de resumo na tela. */
+    private fun viradaDoDia(c: Context): Calendar? =
+        if (!WidgetResumo.existe(c)) null
+        else noMinuto(1).apply { add(Calendar.DAY_OF_MONTH, 1) }
+
     fun agendar(c: Context) {
+        alarme(c, 10, "aprumo.DIA", viradaDoDia(c), false)
         alarme(c, 8, "aprumo.FOCO", proximoBloco(c), true)
         alarme(c, 6, "aprumo.AGUA", proximaAgua(c), false)
         alarme(c, 7, "aprumo.SEMANA", proximoDomingo(c), false)
@@ -221,9 +227,15 @@ class Lembrete : BroadcastReceiver() {
                 Agenda.beber(c, i.getIntExtra("ml", 300))
                 agua(c, respondeu = true)
             }
+            // No widget o número já muda na hora: não precisa de aviso.
+            "aprumo.BEBER_WIDGET" -> {
+                Agenda.beber(c, i.getIntExtra("ml", 300))
+                gerente(c).cancel(13)
+            }
         }
         Agenda.agendar(c)
         WidgetTreino.atualizar(c)
+        WidgetResumo.atualizar(c)
     }
 
     private fun gerente(c: Context) =

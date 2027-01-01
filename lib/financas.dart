@@ -157,6 +157,22 @@ class Cartao {
 
 enum TipoLancamento { saida, entrada, transferencia }
 
+/// Divide [v] proporcional aos [pesos], sem perder centavo. [v] nunca passa da
+/// soma dos pesos, e ninguém recebe mais que o próprio peso.
+List<int> ratear(int v, List<int> pesos) {
+  final total = pesos.fold(0, (a, b) => a + b);
+  if (total <= 0) return List.filled(pesos.length, 0);
+  final out = <int>[];
+  var soma = 0, antes = 0;
+  for (final p in pesos) {
+    soma += p;
+    final ate = soma * v ~/ total;
+    out.add(ate - antes);
+    antes = ate;
+  }
+  return out;
+}
+
 class Lancamento {
   final String id;
   TipoLancamento tipo;
@@ -187,6 +203,16 @@ class Lancamento {
 
   /// Dinheiro guardado para um objetivo (saída) ou retirado dele (entrada).
   String? objetivoId;
+
+  /// Gasto com outras pessoas: '' (só meu), 'igual', 'valor' ou 'toda' (é
+  /// tudo de outras pessoas).
+  String divisao;
+
+  /// Com quem. O valor só importa em 'valor': quanto da compra toda.
+  Map<String, int> partes;
+
+  /// Numa entrada, quem me pagou a parte dela.
+  String? pessoa;
   Lancamento(
       {required this.id,
       required this.tipo,
@@ -203,7 +229,55 @@ class Lancamento {
       this.nota = '',
       this.antecipa,
       this.desconto = 0,
-      this.objetivoId});
+      this.objetivoId,
+      this.divisao = '',
+      Map<String, int>? partes,
+      this.pessoa})
+      : partes = partes ?? {};
+
+  bool get dividido =>
+      divisao.isNotEmpty &&
+      partes.isNotEmpty &&
+      tipo == TipoLancamento.saida;
+
+  /// Quanto da compra toda é de cada pessoa. Os centavos que sobram ficam
+  /// comigo; se é tudo dos outros, vão para os primeiros.
+  Map<String, int> get deOutros {
+    if (!dividido) return const {};
+    final n = partes.length;
+    var resto = valor;
+    final out = <String, int>{};
+    for (final (i, e) in partes.entries.indexed) {
+      final v = switch (divisao) {
+        'igual' => valor ~/ (n + 1),
+        'toda' => valor ~/ n + (i < valor % n ? 1 : 0),
+        // O valor da compra pode ter diminuído depois.
+        _ => math.min(e.value, resto),
+      };
+      out[e.key] = v;
+      resto -= v;
+    }
+    return out;
+  }
+
+  int get minhaParte => deOutros.values.fold(valor, (a, v) => a - v);
+
+  /// A parte das outras pessoas em cada parcela. Cada uma soma exatamente o
+  /// que a pessoa deve da compra toda.
+  List<Map<String, int>> get deOutrosPorParcela {
+    final d = deOutros;
+    final falta = [...d.values, minhaParte];
+    return [
+      for (var k = 0; k < parcelas; k++)
+        () {
+          final r = ratear(parcela(k), falta);
+          for (var i = 0; i < r.length; i++) {
+            falta[i] -= r[i];
+          }
+          return {for (final (i, n) in d.keys.indexed) n: r[i]};
+        }(),
+    ];
+  }
 
   /// Parcela k (a partir de 0). Os centavos que sobram vão na primeira.
   int parcela(int k) =>
@@ -235,6 +309,9 @@ class Lancamento {
         if (antecipa != null) 'ant': antecipa,
         if (desconto > 0) 'desc': desconto,
         if (objetivoId != null) 'obj': objetivoId,
+        if (divisao.isNotEmpty) 'div': divisao,
+        if (divisao.isNotEmpty) 'partes': partes,
+        if (pessoa != null) 'pes': pessoa,
       };
   factory Lancamento.fromJson(Map<String, dynamic> j) => Lancamento(
         id: j['id'] as String,
@@ -253,6 +330,12 @@ class Lancamento {
         antecipa: (j['ant'] as num?)?.toInt(),
         desconto: (j['desc'] as num?)?.toInt() ?? 0,
         objetivoId: j['obj'] as String?,
+        divisao: j['div'] as String? ?? '',
+        partes: {
+          for (final e in (j['partes'] as Map? ?? const {}).entries)
+            e.key as String: (e.value as num).toInt(),
+        },
+        pessoa: j['pes'] as String?,
       );
 }
 
@@ -515,10 +598,15 @@ class ItemFatura {
   final String detalhe;
   final Lancamento? lancamento;
   final Fixa? fixa;
+
+  /// Quanto deste item é de outras pessoas.
+  final Map<String, int> deOutros;
+  int get minhaParte => deOutros.values.fold(valor, (a, v) => a - v);
   String chave(int fatura) =>
       '${lancamento?.id ?? fixa?.id}|$fatura|$detalhe';
   const ItemFatura(this.dia, this.descricao, this.valor, this.categoria,
-      this.detalhe, this.lancamento, this.fixa);
+      this.detalhe, this.lancamento, this.fixa,
+      {this.deOutros = const {}});
 }
 
 enum Origem { lancamento, transferencia, fixa, fatura, pagamentoFatura }
@@ -619,7 +707,7 @@ class Caixa {
     for (final l in f.lancamentos) {
       if (l.cartaoId != c.id) continue;
       final k = fatura - c.faturaInicial(l);
-      for (final (v, detalhe) in _partes(l, k, fatura)) {
+      for (final (v, detalhe, outros) in _partes(l, k, fatura)) {
         out.add(ItemFatura(
             l.dia,
             l.descricao,
@@ -627,7 +715,8 @@ class Caixa {
             l.categoria,
             detalhe,
             l,
-            null));
+            null,
+            deOutros: outros));
       }
     }
     for (final x in f.fixas) {
@@ -644,12 +733,19 @@ class Caixa {
   }
 
   /// O que uma compra põe na fatura em que cairia a parcela [k].
-  List<(int, String)> _partes(Lancamento l, int k, int fatura) {
+  List<(int, String, Map<String, int>)> _partes(
+      Lancamento l, int k, int fatura) {
     final ant = l.antecipa;
     if (k < l.primeira - 1 || (ant != null && fatura > ant)) return const [];
+    final outros =
+        l.dividido ? l.deOutrosPorParcela : const <Map<String, int>>[];
     final out = [
       if (k < l.parcelas)
-        (l.parcela(k), l.parcelas > 1 ? 'parcela ${k + 1} de ${l.parcelas}' : ''),
+        (
+          l.parcela(k),
+          l.parcelas > 1 ? 'parcela ${k + 1} de ${l.parcelas}' : '',
+          outros.isEmpty ? const <String, int>{} : outros[k]
+        ),
     ];
     if (fatura == ant && k + 1 < l.parcelas) {
       var soma = 0;
@@ -657,12 +753,53 @@ class Caixa {
         soma += l.parcela(i);
       }
       final n = l.parcelas - k - 1;
+      final valor = math.max(0, soma - l.desconto);
+      var partes = const <String, int>{};
+      if (outros.isNotEmpty) {
+        // O desconto é de todos, na proporção de cada um.
+        final pesos = [
+          for (final p in l.partes.keys)
+            outros.skip(k + 1).fold<int>(0, (a, m) => a + m[p]!),
+        ];
+        final r = ratear(
+            valor, [...pesos, pesos.fold<int>(soma, (a, v) => a - v)]);
+        partes = {for (final (i, p) in l.partes.keys.indexed) p: r[i]};
+      }
       out.add((
-        math.max(0, soma - l.desconto),
-        n == 1 ? '1 parcela antecipada' : '$n parcelas antecipadas'
+        valor,
+        n == 1 ? '1 parcela antecipada' : '$n parcelas antecipadas',
+        partes
       ));
     }
     return out;
+  }
+
+  /// Cada mês em que um gasto dividido pesa e a parte das outras pessoas. No
+  /// cartão é o mês da fatura, sem as anteriores ao controle.
+  List<(int, ItemFatura)> cobrancas(Lancamento l) {
+    if (!l.dividido) return const [];
+    final c = cartao(l.cartaoId);
+    if (c == null) {
+      return [
+        if (l.contaId != null)
+          (
+            mesDaChave(l.dia),
+            ItemFatura(l.dia, l.descricao, l.valor, l.categoria, '', l, null,
+                deOutros: l.deOutros)
+          ),
+      ];
+    }
+    final ini = c.faturaInicial(l);
+    return [
+      for (var k = l.primeira - 1; k < l.parcelas; k++)
+        if (ini + k >= c.desde)
+          for (final (v, detalhe, outros) in _partes(l, k, ini + k))
+            (
+              ini + k,
+              ItemFatura(l.dia, l.descricao, v, l.categoria, detalhe, l, null,
+                  deOutros: outros)
+            ),
+    ];
   }
 
   /// Parcelas que dá para trazer para a fatura aberta: quantas e quanto.
@@ -924,18 +1061,40 @@ class Caixa {
   }
 
   /// Tudo o que foi gasto no mês, item por item. No cartão, conta o que está
-  /// na fatura que vence no mês, parcela por parcela.
-  List<ItemFatura> gastos(int mes) => [
-        for (final m in movimentosAte(mes))
-          if (m.mes == mes &&
-              m.valor < 0 &&
-              m.lancamento?.objetivoId == null &&
-              (m.origem == Origem.lancamento || m.origem == Origem.fixa))
-            ItemFatura(m.dia, m.descricao, -m.valor, m.categoria, m.detalhe,
-                m.lancamento, m.fixa),
-        for (final c in f.cartoes)
-          if (mes >= c.desde) ...itensFatura(c, mes),
-      ];
+  /// na fatura que vence no mês, parcela por parcela. De gasto dividido, só a
+  /// minha parte: o resto é dinheiro dos outros.
+  List<ItemFatura> gastos(int mes) {
+    final out = <ItemFatura>[];
+    void add(ItemFatura i) {
+      if (i.deOutros.isEmpty) {
+        out.add(i);
+      } else if (i.minhaParte > 0) {
+        out.add(ItemFatura(
+            i.dia,
+            i.descricao,
+            i.minhaParte,
+            i.categoria,
+            i.detalhe.isEmpty ? 'sua parte' : '${i.detalhe}, sua parte',
+            i.lancamento,
+            i.fixa));
+      }
+    }
+
+    for (final m in movimentosAte(mes)) {
+      if (m.mes == mes &&
+          m.valor < 0 &&
+          m.lancamento?.objetivoId == null &&
+          (m.origem == Origem.lancamento || m.origem == Origem.fixa)) {
+        add(ItemFatura(m.dia, m.descricao, -m.valor, m.categoria, m.detalhe,
+            m.lancamento, m.fixa,
+            deOutros: m.lancamento?.deOutros ?? const {}));
+      }
+    }
+    for (final c in f.cartoes) {
+      if (mes >= c.desde) itensFatura(c, mes).forEach(add);
+    }
+    return out;
+  }
 
   List<(String, int)> gastosPorCategoria(int mes) {
     final out = <String, int>{};
@@ -985,7 +1144,7 @@ class Caixa {
           if (!abertas.putIfAbsent(m, () => abertoFatura(c, m) > 0)) continue;
           final partes = _partes(l, k, m);
           if (partes.isEmpty) continue;
-          for (final (v, _) in partes) {
+          for (final (v, _, _) in partes) {
             total += v;
           }
           n += m == l.antecipa ? l.parcelas - k : 1;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../armazem.dart';
+import '../divisao.dart';
 import '../financas.dart';
 import '../modelos.dart';
 import '../widgets/comuns.dart';
@@ -509,10 +510,24 @@ class _FormLancamentoState extends State<FormLancamento> {
   /// Parcela que cai na fatura desta data, para compra já em andamento.
   late int _atual = _base?.primeira ?? 1;
   late bool _pago = _base?.pago ?? true;
-  String? _erroValor, _erroDestino;
+  String? _erroValor, _erroDestino, _erroDivisao;
+
+  /// '' = só meu. Ver [Lancamento.divisao].
+  late String _divisao = _base?.divisao ?? '';
+
+  /// Com quem divide, e o campo do valor de cada um.
+  late final Map<String, TextEditingController> _pessoas = {
+    for (final e in (_base?.partes ?? const <String, int>{}).entries)
+      e.key: TextEditingController(text: e.value > 0 ? _campo(e.value) : ''),
+  };
+  late final List<String> _conhecidas =
+      Caixa(f, DateTime.now()).nomesUsados();
 
   @override
   void dispose() {
+    for (final c in _pessoas.values) {
+      c.dispose();
+    }
     _valor.dispose();
     _desc.dispose();
     _nota.dispose();
@@ -606,6 +621,131 @@ class _FormLancamentoState extends State<FormLancamento> {
     ];
   }
 
+  Map<String, int> get _partes => {
+        for (final e in _pessoas.entries)
+          e.key: _divisao == 'valor' ? (lerReais(e.value.text) ?? 0) : 0,
+      };
+
+  void _marcarPessoa(String nome, bool sim) => setState(() {
+        if (sim) {
+          _pessoas.putIfAbsent(nome, TextEditingController.new);
+        } else {
+          _pessoas.remove(nome)?.dispose();
+        }
+        _erroDivisao = null;
+      });
+
+  Future<void> _novaPessoa() async {
+    final n = await showDialog<String>(
+        context: context, builder: (_) => const _DialogoPessoa());
+    if (n == null || !mounted) return;
+    // "ana" e "Ana" são a mesma pessoa.
+    final igual = [..._conhecidas, ..._pessoas.keys]
+        .where((c) => c.toLowerCase() == n.toLowerCase());
+    _marcarPessoa(igual.isEmpty ? n : igual.first, true);
+  }
+
+  String? _conferirDivisao(int total) {
+    if (_divisao.isEmpty) return null;
+    if (_pessoas.isEmpty) return 'Escolha ou crie a pessoa.';
+    if (_divisao != 'valor') return null;
+    final valores = [
+      for (final c in _pessoas.values) lerReais(c.text) ?? 0,
+    ];
+    if (valores.any((v) => v <= 0)) return 'Diga o valor de cada pessoa.';
+    return valores.fold<int>(0, (a, v) => a + v) > total
+        ? 'As partes somam mais que a compra.'
+        : null;
+  }
+
+  List<Widget> _divisaoDoGasto(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final total = _total ?? 0;
+    final nomes = {..._pessoas.keys, ..._conhecidas};
+    final previa = Lancamento(
+        id: '',
+        tipo: TipoLancamento.saida,
+        descricao: '',
+        valor: total,
+        dia: _dia,
+        divisao: _divisao,
+        partes: _partes);
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Tem parte de outra pessoa'),
+        subtitle: const Text('O app anota quem te deve.'),
+        value: _divisao.isNotEmpty,
+        onChanged: (v) => setState(() {
+          _divisao = v ? 'igual' : '';
+          _erroDivisao = null;
+        }),
+      ),
+      if (_divisao.isNotEmpty) ...[
+        EscolhaUnica<String>(
+          opcoes: const {
+            'igual': 'Dividir igual',
+            'valor': 'Por valor',
+            'toda': 'É toda de outra pessoa',
+          },
+          valor: _divisao,
+          aoMudar: (v) => setState(() {
+            _divisao = v;
+            _erroDivisao = null;
+          }),
+        ),
+        _rotulo(context, 'De quem?'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final n in nomes)
+              FilterChip(
+                  label: Text(n),
+                  selected: _pessoas.containsKey(n),
+                  onSelected: (v) => _marcarPessoa(n, v)),
+            ActionChip(
+                avatar: const Icon(Icons.person_add_alt, size: 18),
+                label: const Text('Nova pessoa'),
+                onPressed: _novaPessoa),
+          ],
+        ),
+        if (_divisao == 'valor')
+          for (final e in _pessoas.entries)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: CampoValor(e.value,
+                  rotulo: _parcelado
+                      ? 'Parte de ${e.key} na compra toda'
+                      : 'Parte de ${e.key}',
+                  aoMudar: (_) => setState(() => _erroDivisao = null)),
+            ),
+        if (_erroDivisao != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_erroDivisao!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          )
+        else if (total > 0 && _pessoas.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+                [
+                  for (final e in previa.deOutros.entries)
+                    '${e.key}: ${reais(e.value)}',
+                  'Você: ${reais(previa.minhaParte)}',
+                ].join('. '),
+                style: t.titleMedium),
+          ),
+        if (_parcelado)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Cada parte é cobrada junto com a parcela, mês a mês.'),
+          ),
+      ],
+    ];
+  }
+
   /// O formulário difere do que está salvo em algo que muda as parcelas.
   bool get _mudou =>
       l != null &&
@@ -681,8 +821,13 @@ class _FormLancamentoState extends State<FormLancamento> {
       _erroDestino = transf && (_destino == null || _destino == _conta)
           ? 'Escolha outra conta para receber.'
           : null;
+      _erroDivisao = _tipo == TipoLancamento.saida && v != null
+          ? _conferirDivisao(v)
+          : null;
     });
-    if (_erroValor != null || _erroDestino != null) return;
+    if (_erroValor != null || _erroDestino != null || _erroDivisao != null) {
+      return;
+    }
     final mudou = _mudou;
     final n = l ??
         Lancamento(
@@ -701,8 +846,18 @@ class _FormLancamentoState extends State<FormLancamento> {
       ..parcelas = _parcelado ? _parcelas : 1
       ..primeira = _parcelado ? _atual : 1
       ..nota = _nota.text.trim()
+      ..divisao = _tipo == TipoLancamento.saida ? _divisao : ''
+      ..partes = _tipo == TipoLancamento.saida && _divisao.isNotEmpty
+          ? _partes
+          : {}
       // Data futura nunca conta como feita.
       ..pago = _pago && _dia.compareTo(chaveDia(DateTime.now())) <= 0;
+    // Mudou de natureza: deixa de ser o pagamento de alguém.
+    if (_tipo != TipoLancamento.entrada ||
+        _cartao != null ||
+        _cat != 'Reembolso') {
+      n.pessoa = null;
+    }
     if (mudou) {
       n
         ..antecipa = null
@@ -784,6 +939,7 @@ class _FormLancamentoState extends State<FormLancamento> {
             entrada: entrada,
             valor: _cat,
             aoMudar: (x) => setState(() => _cat = x)),
+        if (!entrada && l?.objetivoId == null) ..._divisaoDoGasto(context),
       ],
       ListTile(
         contentPadding: EdgeInsets.zero,
@@ -857,9 +1013,8 @@ class _FormLancamentoState extends State<FormLancamento> {
             if (!await confirmar(
                 context,
                 'Apagar lançamento?',
-                l!.parcelas > 1
-                    ? 'Todas as ${l!.parcelas} parcelas serão apagadas.'
-                    : 'O saldo será recalculado.',
+                '${l!.parcelas > 1 ? 'Todas as ${l!.parcelas} parcelas serão apagadas.' : 'O saldo será recalculado.'}'
+                '${l!.dividido ? ' As pessoas deixam de dever a parte delas. O que já te pagaram continua lançado.' : ''}',
                 'Apagar')) {
               return;
             }
@@ -871,6 +1026,52 @@ class _FormLancamentoState extends State<FormLancamento> {
         ),
     ]);
   }
+}
+
+class _DialogoPessoa extends StatefulWidget {
+  const _DialogoPessoa();
+
+  @override
+  State<_DialogoPessoa> createState() => _DialogoPessoaState();
+}
+
+class _DialogoPessoaState extends State<_DialogoPessoa> {
+  final _nome = TextEditingController();
+  String? _erro;
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final n = _nome.text.trim();
+    if (n.isEmpty) {
+      setState(() => _erro = 'Escreva o nome.');
+      return;
+    }
+    Navigator.of(context).pop(n);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Nova pessoa'),
+        content: TextField(
+          controller: _nome,
+          autofocus: true,
+          maxLength: 24,
+          textCapitalization: TextCapitalization.words,
+          onSubmitted: (_) => _ok(),
+          decoration: InputDecoration(labelText: 'Nome', errorText: _erro),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: _ok, child: const Text('Adicionar')),
+        ],
+      );
 }
 
 /// Confirma a antecipação. Devolve o desconto em centavos, ou null.
